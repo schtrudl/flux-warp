@@ -9,6 +9,7 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -20,7 +21,19 @@ mod flac;
 //mod rust_dec;
 mod wav;
 
+pub use flac::Flac;
 pub use symphonia::core::audio::GenericAudioBuffer;
+pub use wav::Wav;
+
+pub trait Decoder {
+    fn is_supported(path: &Path) -> bool;
+    fn read(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>>;
+}
+
+pub trait Encoder {
+    fn supported_sample_format() -> &'static [SampleFormat];
+    fn write(path: &Path, audio: &GenericAudioBuffer) -> Result<(), Box<dyn Error>>;
+}
 
 pub(super) fn invalid_data(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -57,7 +70,7 @@ pub(crate) fn export_buffer(
 
 #[cfg(test)]
 pub fn test_buffer_f64() -> AudioBuffer<f64> {
-    let data = vec![1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
+    let data = [1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
     let spec = AudioSpec::new(44_100, Channels::Discrete(2));
     let mut audio = AudioBuffer::<f64>::new(spec.clone(), 3);
     audio.resize_uninit(3);
@@ -67,8 +80,8 @@ pub fn test_buffer_f64() -> AudioBuffer<f64> {
 
 #[cfg(test)]
 pub fn assert_generic_buffer(audio: &GenericAudioBuffer) {
-    let data = vec![1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
-    let processed = processing_buffer(&audio);
+    let data = [1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
+    let processed = processing_buffer(audio);
     let mut end: Vec<f64> = Vec::new();
     processed.copy_to_vec_interleaved(&mut end);
     assert!((end[0] - data[0]).abs() < 1e-2);

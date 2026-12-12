@@ -35,119 +35,139 @@ fn channel_mask(mask: ChannelMask) -> Channels {
         .into()
 }
 
-pub fn read_flac(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>> {
-    use flac_codec::decode::{FlacSampleReader, Metadata};
+pub struct Flac;
 
-    let mut reader = FlacSampleReader::open(path)?;
-    let mut interleaved_samples = Vec::new();
-    reader.read_to_end(&mut interleaved_samples)?;
-    let spec = AudioSpec::new(reader.sample_rate(), channel_mask(reader.channel_mask()));
-    let channels = spec.channels().count();
-    if channels == 0 || interleaved_samples.len() % channels != 0 {
-        return Err(invalid_data("FLAC has an incomplete audio frame").into());
+impl Decoder for Flac {
+    fn is_supported(path: &Path) -> bool {
+        path.extension().map_or(false, |ext| ext == "flac")
     }
-    let n_frames = interleaved_samples.len() / channels;
-    match reader.bits_per_sample() {
-        8 => {
-            let mut audio_buffer = AudioBuffer::new(spec, n_frames);
-            audio_buffer.resize_uninit(n_frames);
-            for sample in &mut interleaved_samples {
-                *sample = sample.wrapping_shl(32 - 8);
+
+    fn read(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>> {
+        use flac_codec::decode::{FlacSampleReader, Metadata};
+
+        let mut reader = FlacSampleReader::open(path)?;
+        let mut interleaved_samples = Vec::new();
+        reader.read_to_end(&mut interleaved_samples)?;
+        let spec = AudioSpec::new(reader.sample_rate(), channel_mask(reader.channel_mask()));
+        let channels = spec.channels().count();
+        if channels == 0 || interleaved_samples.len() % channels != 0 {
+            return Err(invalid_data("FLAC has an incomplete audio frame").into());
+        }
+        let n_frames = interleaved_samples.len() / channels;
+        match reader.bits_per_sample() {
+            8 => {
+                let mut audio_buffer = AudioBuffer::new(spec, n_frames);
+                audio_buffer.resize_uninit(n_frames);
+                for sample in &mut interleaved_samples {
+                    *sample = sample.wrapping_shl(32 - 8);
+                }
+                audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
+                Ok(GenericAudioBuffer::S8(audio_buffer))
             }
-            audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
-            Ok(GenericAudioBuffer::S8(audio_buffer))
-        }
-        16 => {
-            let mut audio_buffer = AudioBuffer::new(spec, n_frames);
-            audio_buffer.resize_uninit(n_frames);
-            for sample in &mut interleaved_samples {
-                *sample = sample.wrapping_shl(32 - 16);
+            16 => {
+                let mut audio_buffer = AudioBuffer::new(spec, n_frames);
+                audio_buffer.resize_uninit(n_frames);
+                for sample in &mut interleaved_samples {
+                    *sample = sample.wrapping_shl(32 - 16);
+                }
+                audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
+                Ok(GenericAudioBuffer::S16(audio_buffer))
             }
-            audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
-            Ok(GenericAudioBuffer::S16(audio_buffer))
-        }
-        24 => {
-            let mut audio_buffer = AudioBuffer::new(spec, n_frames);
-            audio_buffer.resize_uninit(n_frames);
-            for sample in &mut interleaved_samples {
-                *sample = sample.wrapping_shl(32 - 24);
+            24 => {
+                let mut audio_buffer = AudioBuffer::new(spec, n_frames);
+                audio_buffer.resize_uninit(n_frames);
+                for sample in &mut interleaved_samples {
+                    *sample = sample.wrapping_shl(32 - 24);
+                }
+                audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
+                Ok(GenericAudioBuffer::S24(audio_buffer))
             }
-            audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
-            Ok(GenericAudioBuffer::S24(audio_buffer))
+            32 => {
+                let mut audio_buffer = AudioBuffer::new(spec, n_frames);
+                audio_buffer.resize_uninit(n_frames);
+                audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
+                Ok(GenericAudioBuffer::S32(audio_buffer))
+            }
+            _ => Err(invalid_data("unsupported bits per sample").into()),
         }
-        32 => {
-            let mut audio_buffer = AudioBuffer::new(spec, n_frames);
-            audio_buffer.resize_uninit(n_frames);
-            audio_buffer.copy_from_slice_interleaved(&interleaved_samples);
-            Ok(GenericAudioBuffer::S32(audio_buffer))
-        }
-        _ => Err(invalid_data("unsupported bits per sample").into()),
     }
 }
 
-pub fn write_flac(path: &Path, audio: &GenericAudioBuffer) -> Result<(), Box<dyn Error>> {
-    use flac_codec::encode::{FlacSampleWriter, Options};
-
-    let bits_per_sample = match audio {
-        GenericAudioBuffer::S8(_) => 8,
-        GenericAudioBuffer::S16(_) => 16,
-        GenericAudioBuffer::S24(_) => 24,
-        GenericAudioBuffer::S32(_) => 32,
-        _ => return Err("unsupported audio format".into()),
-    };
-    let mut encoder = FlacSampleWriter::create(
-        path,
-        Options::default(),
-        audio.spec().rate(),
-        bits_per_sample,
-        // TODO: channel mapping
-        u8::try_from(audio.spec().channels().count()).map_err(|_| "Audio has too many channels")?,
-        audio.samples_interleaved().try_into().ok(),
-    )?;
-
-    let mut interleaved_samples = Vec::new();
-    match audio {
-        GenericAudioBuffer::S8(buffer) => {
-            buffer.copy_to_vec_interleaved(&mut interleaved_samples);
-            for sample in &mut interleaved_samples {
-                *sample >>= 32 - 8;
-            }
-        }
-        GenericAudioBuffer::S16(buffer) => {
-            buffer.copy_to_vec_interleaved(&mut interleaved_samples);
-            for sample in &mut interleaved_samples {
-                *sample >>= 32 - 16;
-            }
-        }
-        GenericAudioBuffer::S24(buffer) => {
-            buffer.copy_to_vec_interleaved(&mut interleaved_samples);
-            for sample in &mut interleaved_samples {
-                *sample >>= 32 - 24;
-            }
-        }
-        GenericAudioBuffer::S32(buffer) => {
-            buffer.copy_to_vec_interleaved(&mut interleaved_samples);
-        }
-        _ => return Err("unsupported audio format".into()),
+impl Encoder for Flac {
+    fn supported_sample_format() -> &'static [SampleFormat] {
+        &[
+            SampleFormat::S8,
+            SampleFormat::S16,
+            SampleFormat::S24,
+            SampleFormat::S32,
+        ]
     }
 
-    encoder.write(&interleaved_samples)?;
-    encoder.finalize()?;
-    Ok(())
+    fn write(path: &Path, audio: &GenericAudioBuffer) -> Result<(), Box<dyn Error>> {
+        use flac_codec::encode::{FlacSampleWriter, Options};
+
+        let bits_per_sample = match audio {
+            GenericAudioBuffer::S8(_) => 8,
+            GenericAudioBuffer::S16(_) => 16,
+            GenericAudioBuffer::S24(_) => 24,
+            GenericAudioBuffer::S32(_) => 32,
+            _ => return Err("unsupported audio format".into()),
+        };
+        let mut encoder = FlacSampleWriter::create(
+            path,
+            Options::default(),
+            audio.spec().rate(),
+            bits_per_sample,
+            // TODO: channel mapping
+            u8::try_from(audio.spec().channels().count())
+                .map_err(|_| "Audio has too many channels")?,
+            audio.samples_interleaved().try_into().ok(),
+        )?;
+
+        let mut interleaved_samples = Vec::new();
+        match audio {
+            GenericAudioBuffer::S8(buffer) => {
+                buffer.copy_to_vec_interleaved(&mut interleaved_samples);
+                for sample in &mut interleaved_samples {
+                    *sample >>= 32 - 8;
+                }
+            }
+            GenericAudioBuffer::S16(buffer) => {
+                buffer.copy_to_vec_interleaved(&mut interleaved_samples);
+                for sample in &mut interleaved_samples {
+                    *sample >>= 32 - 16;
+                }
+            }
+            GenericAudioBuffer::S24(buffer) => {
+                buffer.copy_to_vec_interleaved(&mut interleaved_samples);
+                for sample in &mut interleaved_samples {
+                    *sample >>= 32 - 24;
+                }
+            }
+            GenericAudioBuffer::S32(buffer) => {
+                buffer.copy_to_vec_interleaved(&mut interleaved_samples);
+            }
+            _ => return Err("unsupported audio format".into()),
+        }
+
+        encoder.write(&interleaved_samples)?;
+        encoder.finalize()?;
+        Ok(())
+    }
 }
 
 #[test]
 fn test_stereo_sine_s16_flac() {
     let path = Path::new("music/stereo-sine-s16.flac");
-    let audio = read_flac(path).unwrap();
+    let audio = Flac::read(path).unwrap();
     assert!(matches!(audio, GenericAudioBuffer::S16(_)));
     assert_eq!(audio.spec().channels().count(), 2);
     assert_eq!(audio.spec().rate(), 44100);
     assert_eq!(audio.frames(), 30 * 44_100);
     let directory = tempfile::tempdir().unwrap();
     let round_trip_path = directory.path().join("round-trip.flac");
-    write_flac(&round_trip_path, &audio).unwrap();
-    let round_trip_audio = read_flac(&round_trip_path).unwrap();
+    Flac::write(&round_trip_path, &audio).unwrap();
+    let round_trip_audio = Flac::read(&round_trip_path).unwrap();
     assert!(matches!(round_trip_audio, GenericAudioBuffer::S16(_)));
     assert_eq!(round_trip_audio.spec().channels().count(), 2);
     assert_eq!(round_trip_audio.spec().rate(), 44100);
@@ -155,26 +175,21 @@ fn test_stereo_sine_s16_flac() {
 }
 
 #[test]
-fn flac_samples_preserve_bit_depth_and_channels() {
+fn test_supported_sample_format_round_trips_flac() {
     let directory = tempfile::tempdir().unwrap();
-    for bits in [8, 16, 24, 32] {
-        let input = directory.path().join(format!("input-{bits}.flac"));
-        let output = directory.path().join(format!("output-{bits}.flac"));
+    for sample_format in Flac::supported_sample_format() {
+        let input = directory
+            .path()
+            .join(format!("input-{sample_format:?}.flac"));
+        let output = directory
+            .path()
+            .join(format!("output-{sample_format:?}.flac"));
         let audio = test_buffer_f64();
-        let audio = export_buffer(
-            &audio,
-            match bits {
-                8 => SampleFormat::S8,
-                16 => SampleFormat::S16,
-                24 => SampleFormat::S24,
-                32 => SampleFormat::S32,
-                _ => panic!("unsupported bit depth"),
-            },
-        );
-        write_flac(&input, &audio).unwrap();
-        let audio = read_flac(&input).unwrap();
-        write_flac(&output, &audio).unwrap();
-        let audio = read_flac(&output).unwrap();
+        let audio = export_buffer(&audio, *sample_format);
+        Flac::write(&input, &audio).unwrap();
+        let audio = Flac::read(&input).unwrap();
+        Flac::write(&output, &audio).unwrap();
+        let audio = Flac::read(&output).unwrap();
         assert_generic_buffer(&audio);
     }
 }
