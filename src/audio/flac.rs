@@ -39,7 +39,7 @@ pub struct Flac;
 
 impl Decoder for Flac {
     fn is_supported(path: &Path) -> bool {
-        path.extension().map_or(false, |ext| ext == "flac")
+        path.extension().is_some_and(|ext| ext == "flac")
     }
 
     fn read(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>> {

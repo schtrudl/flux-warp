@@ -103,7 +103,7 @@ fn ensure_init() -> Result<(), Box<dyn Error>> {
 }
 
 impl Decoder for Ffmpeg {
-    fn is_supported(path: &Path) -> bool {
+    fn is_supported(_path: &Path) -> bool {
         true
     }
 

@@ -5,7 +5,9 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-//use crate::audio::{read_audio_file, write_audio_file};
+use crate::audio::{
+    export_buffer, processing_buffer, read_audio_file, sample_format, write_audio_file,
+};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -27,7 +29,15 @@ struct Args {
     /// Path to the target audio file to be generated
     /// if not provided, the program may generate a default output path based on the input files
     target_audio: Option<PathBuf>,
-    // TODO: method options
+
+    /// Method to use for processing the audio
+    #[clap(subcommand)]
+    method: Method,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum Method {
+    None,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -41,11 +51,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cli.target_audio = Some(cli.input_audio.with_file_name(out));
     }
     log::trace!("CLI arguments: {cli:?}");
-    /*let audio = read_audio_file(&cli.input_audio)?;
+    let cli_target_audio = cli
+        .target_audio
+        .as_ref()
+        .expect("Target audio file should be set by this point");
+    assert_eq!(cli.input_audio.extension(), cli_target_audio.extension());
+    let input_audio = read_audio_file(&cli.input_audio)?;
+    let mut processing_audio = processing_buffer(&input_audio);
+    match cli.method {
+        Method::None => {
+            log::info!("No processing method selected, using raw input audio");
+        }
+    }
     write_audio_file(
-        &cli.target_audio
-            .expect("Target audio file should be set by this point"),
-        &audio,
-    )?;*/
+        cli_target_audio,
+        &export_buffer(&processing_audio, sample_format(&input_audio)),
+    )?;
     Ok(())
 }
