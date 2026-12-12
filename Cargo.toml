@@ -3,10 +3,39 @@ name = "flux-warp"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+ffmpeg = ["dep:ffmpeg-next"]
+
+[dev-dependencies]
+tempfile = "3"
+
 [dependencies]
 csv = "1"
 vtt = "1"
 srtlib = "0.2"
 serde = {"version" = "1", "features" = ["derive"]}
-tempfile = "3"
+env_logger = "0.11"
+log = "0.4"
 clap = { version = "4", features = ["derive"] }
+symphonia = { version = "0.6", default-features = false, features = [
+    "aac",
+    "adpcm",
+    "aiff",
+    "alac",
+    "caf",
+    "isomp4",
+    "mkv",
+    "mp1",
+    "mp2",
+    "mp3",
+    "ogg",
+    "opt-simd",
+    "pcm",
+    "vorbis",
+] }
+hound = "3.5"
+ffmpeg-next = { version = "9", optional = true, default-features = false, features = [
+    "codec",
+    "format",
+] }
+flac-codec = "1.3.3"

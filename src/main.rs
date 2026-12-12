@@ -1,8 +1,11 @@
+mod audio;
 mod markers;
 
 use std::path::PathBuf;
 
 use clap::Parser;
+
+use crate::audio::{read_audio_file, write_audio_file};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -27,7 +30,8 @@ struct Args {
     // TODO: method options
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    env_logger::init();
     let mut cli = Args::parse();
     if cli.target_audio.is_none() {
         // make .warp.extended filename for the target audio if not provided
@@ -36,5 +40,12 @@ fn main() {
         out.push(cli.input_audio.extension().unwrap());
         cli.target_audio = Some(cli.input_audio.with_file_name(out));
     }
-    dbg!(cli);
+    log::trace!("CLI arguments: {cli:?}");
+    let audio = read_audio_file(&cli.input_audio)?;
+    write_audio_file(
+        &cli.target_audio
+            .expect("Target audio file should be set by this point"),
+        &audio,
+    )?;
+    Ok(())
 }
