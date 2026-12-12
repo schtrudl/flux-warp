@@ -1,6 +1,13 @@
+use std::error::Error;
+#[cfg(feature = "ffmpeg")]
+use std::path::Path;
+
 use ffmpeg::frame::audio::Sample as FfmpegSample;
 use ffmpeg_next as ffmpeg;
+use symphonia::core::audio::sample::SampleFormat;
+use symphonia::core::audio::{AudioMut, AudioSpec, Channels, GenericAudioBuffer};
 
+/*/
 #[cfg(feature = "ffmpeg")]
 fn ffmpeg_planes<T: Copy + FfmpegSample>(
     frame: &ffmpeg::frame::Audio,
@@ -104,43 +111,118 @@ fn receive_ffmpeg_frames(
     }
 
     Ok(())
+}*/
+
+thread_local! {
+    static FFMPEG_INITIALIZED: std::cell::Cell<bool> = std::cell::Cell::new(false);
 }
 
-#[cfg(feature = "ffmpeg")]
-fn read_audio_file_using_ffmpeg(path: &Path) -> Result<Audio, Box<dyn Error>> {
-    ffmpeg::init()?;
-    let path = path
-        .to_str()
-        .ok_or_else(|| invalid_data("FFmpeg requires a UTF-8 audio file path"))?;
-    let mut input = ffmpeg::format::input(path)?;
-    let (stream_index, decoder_context) = {
-        let stream = input
-            .streams()
-            .best(ffmpeg::media::Type::Audio)
-            .ok_or(ffmpeg::Error::StreamNotFound)?;
-        (
-            stream.index(),
-            ffmpeg::codec::context::Context::from_parameters(stream.parameters())?,
-        )
-    };
-    let mut decoder = decoder_context.decoder().audio()?;
-    let mut buffer = None;
-    let mut sample_rate = None;
-
-    for (stream, packet) in input.packets() {
-        if stream.index() != stream_index {
-            continue;
+fn ensure_init() -> Result<(), Box<dyn Error>> {
+    FFMPEG_INITIALIZED.with(|initialized| {
+        if !initialized.get() {
+            ffmpeg::init()?;
+            initialized.set(true);
         }
-
-        decoder.send_packet(&packet)?;
-        receive_ffmpeg_frames(&mut decoder, &mut buffer, &mut sample_rate)?;
-    }
-
-    decoder.send_eof()?;
-    receive_ffmpeg_frames(&mut decoder, &mut buffer, &mut sample_rate)?;
-
-    Ok(Audio {
-        buffer: buffer.ok_or_else(|| invalid_data("FFmpeg decoded no audio frames"))?,
-        sample_rate: sample_rate.ok_or_else(|| invalid_data("FFmpeg decoded no audio frames"))?,
+        Ok(())
     })
 }
+
+fn read_ffmpeg(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>> {
+    ensure_init()?;
+    let mut ictx = ffmpeg::format::input(&path)?;
+    let input = ictx
+        .streams()
+        .best(ffmpeg::media::Type::Audio)
+        .ok_or(ffmpeg::Error::StreamNotFound)?;
+    let input_idx = input.index();
+    let mut decoder = ffmpeg::codec::context::Context::from_parameters(input.parameters())?
+        .decoder()
+        .audio()?;
+    decoder.set_parameters(input.parameters())?;
+    let spec = AudioSpec::new(
+        decoder.rate(),
+        // TODO: better map
+        Channels::Discrete(decoder.channels()),
+    );
+
+    let sample_format = match decoder.format() {
+        ffmpeg_next::format::Sample::None => return Err("No sample type".into()),
+        ffmpeg_next::format::Sample::U8(_) => SampleFormat::U8,
+        ffmpeg_next::format::Sample::I16(_) => SampleFormat::S16,
+        ffmpeg_next::format::Sample::I32(_) => SampleFormat::S32,
+        ffmpeg_next::format::Sample::I64(_) => return Err("I64 sample type not supported".into()),
+        ffmpeg_next::format::Sample::F32(_) => SampleFormat::F32,
+        ffmpeg_next::format::Sample::F64(_) => SampleFormat::F64,
+    };
+
+    let mut buffer = GenericAudioBuffer::new(sample_format, spec, decoder.frames());
+    buffer.resize_uninit(decoder.frames());
+
+    for (packet_stream, packet) in ictx.packets() {
+        if packet_stream.index() != input_idx {
+            continue;
+        }
+        decoder.send_packet(&packet)?;
+        let mut frame = ffmpeg::frame::Audio::empty();
+        while decoder.receive_frame(&mut frame).is_ok() {
+            let planes = frame.planes();
+            match &mut buffer {
+                GenericAudioBuffer::U8(audio_buffer) => {
+                    if frame.is_packed() {
+                        audio_buffer.copy_from_slice_interleaved(&frame.plane::<u8>(0));
+                    } else {
+                        let v = (0..planes)
+                            .map(|x| frame.plane::<u8>(x))
+                            .collect::<Vec<_>>();
+                        audio_buffer.copy_from_slice_planar(&v);
+                    }
+                }
+                GenericAudioBuffer::S16(audio_buffer) => {
+                    if frame.is_packed() {
+                        audio_buffer.copy_from_slice_interleaved(&frame.plane::<i16>(0));
+                    } else {
+                        let v = (0..planes)
+                            .map(|x| frame.plane::<i16>(x))
+                            .collect::<Vec<_>>();
+                        audio_buffer.copy_from_slice_planar(&v);
+                    }
+                }
+                GenericAudioBuffer::S32(audio_buffer) => {
+                    if frame.is_packed() {
+                        audio_buffer.copy_from_slice_interleaved(&frame.plane::<i32>(0));
+                    } else {
+                        let v = (0..planes)
+                            .map(|x| frame.plane::<i32>(x))
+                            .collect::<Vec<_>>();
+                        audio_buffer.copy_from_slice_planar(&v);
+                    }
+                }
+                GenericAudioBuffer::F32(audio_buffer) => {
+                    if frame.is_packed() {
+                        audio_buffer.copy_from_slice_interleaved(&frame.plane::<f32>(0));
+                    } else {
+                        let v = (0..planes)
+                            .map(|x| frame.plane::<f32>(x))
+                            .collect::<Vec<_>>();
+                        audio_buffer.copy_from_slice_planar(&v);
+                    }
+                }
+                GenericAudioBuffer::F64(audio_buffer) => {
+                    if frame.is_packed() {
+                        audio_buffer.copy_from_slice_interleaved(&frame.plane::<f64>(0));
+                    } else {
+                        let v = (0..planes)
+                            .map(|x| frame.plane::<f64>(x))
+                            .collect::<Vec<_>>();
+                        audio_buffer.copy_from_slice_planar(&v);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    Ok(buffer)
+}
+
+//fn write_ffmpeg(path: &, buffer: &GenericAudioBuffer) -> Result<(), Box<dyn std::error::Error>> {

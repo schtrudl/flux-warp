@@ -14,13 +14,13 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-//#[cfg(feature = "ffmpeg")]
-//mod ffmpeg;
+#[cfg(feature = "ffmpeg")]
+mod ffmpeg;
 mod flac;
 //mod rust_dec;
 mod wav;
 
-pub use symphonia::core::audio::{GenericAudioBuffer, GenericAudioBufferRef};
+pub use symphonia::core::audio::GenericAudioBuffer;
 
 pub(super) fn invalid_data(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
