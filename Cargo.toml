@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+default = ["ffmpeg"]
 ffmpeg = ["dep:ffmpeg-next"]
 
 [dev-dependencies]
@@ -17,16 +18,13 @@ serde = {"version" = "1", "features" = ["derive"]}
 env_logger = "0.11"
 log = "0.4"
 clap = { version = "4", features = ["derive"] }
-symphonia = { version = "0.6", default-features = false, features = [
+symphonia = { version = "0.6", default-features = true, features = [
     "aac",
     "adpcm",
     "aiff",
     "alac",
-    "caf",
     "isomp4",
     "mkv",
-    "mp1",
-    "mp2",
     "mp3",
     "ogg",
     "opt-simd",

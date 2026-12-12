@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::audio::{read_audio_file, write_audio_file};
+//use crate::audio::{read_audio_file, write_audio_file};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -41,11 +41,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cli.target_audio = Some(cli.input_audio.with_file_name(out));
     }
     log::trace!("CLI arguments: {cli:?}");
-    let audio = read_audio_file(&cli.input_audio)?;
+    /*let audio = read_audio_file(&cli.input_audio)?;
     write_audio_file(
         &cli.target_audio
             .expect("Target audio file should be set by this point"),
         &audio,
-    )?;
+    )?;*/
     Ok(())
 }
