@@ -1,3 +1,7 @@
+//! Reading and writing FLAC audio files
+//!
+//! The only complication here is that it always returns i32 (with shifted sample values for lower bit depths)
+
 use flac_codec::metadata::ChannelMask;
 use symphonia::core::audio::Position;
 
@@ -96,6 +100,7 @@ pub fn write_flac(path: &Path, audio: &GenericAudioBuffer) -> Result<(), Box<dyn
         Options::default(),
         audio.spec().rate(),
         bits_per_sample,
+        // TODO: channel mapping
         u8::try_from(audio.spec().channels().count()).map_err(|_| "Audio has too many channels")?,
         audio.samples_interleaved().try_into().ok(),
     )?;
@@ -140,8 +145,9 @@ fn test_stereo_sine_s16_flac() {
     assert_eq!(audio.spec().rate(), 44100);
     assert_eq!(audio.frames(), 30 * 44_100);
     let directory = tempfile::tempdir().unwrap();
-    write_flac(&directory.path().join(path), &audio).unwrap();
-    let round_trip_audio = read_flac(&directory.path().join(path)).unwrap();
+    let round_trip_path = directory.path().join("round-trip.flac");
+    write_flac(&round_trip_path, &audio).unwrap();
+    let round_trip_audio = read_flac(&round_trip_path).unwrap();
     assert!(matches!(round_trip_audio, GenericAudioBuffer::S16(_)));
     assert_eq!(round_trip_audio.spec().channels().count(), 2);
     assert_eq!(round_trip_audio.spec().rate(), 44100);

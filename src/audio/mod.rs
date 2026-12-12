@@ -18,7 +18,7 @@ use std::path::Path;
 //mod ffmpeg;
 mod flac;
 //mod rust_dec;
-//mod wav;
+mod wav;
 
 pub use symphonia::core::audio::{GenericAudioBuffer, GenericAudioBufferRef};
 
@@ -77,16 +77,10 @@ pub fn assert_generic_buffer(audio: &GenericAudioBuffer) {
 
 #[cfg(test)]
 mod tests {
-    use symphonia::core::audio::Audio as _;
-    use symphonia::core::audio::AudioBuffer;
-    use symphonia::core::audio::AudioMut as _;
-    use symphonia::core::audio::AudioSpec;
-    use symphonia::core::audio::Channels;
     use symphonia::core::audio::sample::SampleFormat;
 
     use crate::audio::assert_generic_buffer;
     use crate::audio::export_buffer;
-    use crate::audio::processing_buffer;
 
     fn sine_export2processing_round_trip(target_sample_format: SampleFormat) {
         let buffer = crate::audio::test_buffer_f64();
