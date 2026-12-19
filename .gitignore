@@ -1,1 +1,3 @@
 /target
+# OS specific env vars for FFMPEG
+.cargo/config.toml
