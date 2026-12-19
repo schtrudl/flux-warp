@@ -14,7 +14,6 @@ mod flac;
 //mod rust_dec;
 mod wav;
 
-pub use ffmpeg::Ffmpeg;
 pub use flac::Flac;
 pub use symphonia::core::audio::GenericAudioBuffer;
 pub use wav::Wav;
@@ -58,8 +57,8 @@ pub fn read_audio_file(path: &Path) -> Result<GenericAudioBuffer, Box<dyn Error>
     }
 
     #[cfg(feature = "ffmpeg")]
-    if Ffmpeg::is_supported(path) {
-        return Ffmpeg::read(path);
+    if ffmpeg::Ffmpeg::is_supported(path) {
+        return ffmpeg::Ffmpeg::read(path);
     }
 
     Err("unsupported input audio format".into())
@@ -75,8 +74,8 @@ pub fn write_audio_file(path: &Path, audio: &GenericAudioBuffer) -> Result<(), B
     }
 
     #[cfg(feature = "ffmpeg")]
-    if Ffmpeg::is_supported(path) {
-        return Ffmpeg::write(path, audio);
+    if ffmpeg::Ffmpeg::is_supported(path) {
+        return ffmpeg::Ffmpeg::write(path, audio);
     }
 
     Err("unsupported output audio format".into())

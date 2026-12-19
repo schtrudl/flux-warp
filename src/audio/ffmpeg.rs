@@ -150,9 +150,9 @@ fn get_sample_format(sample: ffmpeg::format::Sample) -> Result<SampleFormat, Box
         ffmpeg::format::Sample::U8(_) => Ok(SampleFormat::U8),
         ffmpeg::format::Sample::I16(_) => Ok(SampleFormat::S16),
         ffmpeg::format::Sample::I32(_) => Ok(SampleFormat::S32),
-        ffmpeg::format::Sample::I64(_) => Err("I64 sample type not supported".into()),
         ffmpeg::format::Sample::F32(_) => Ok(SampleFormat::F32),
         ffmpeg::format::Sample::F64(_) => Ok(SampleFormat::F64),
+        s => Err(format!("Unsupported sample type: {s:?}").into()),
     }
 }
 
