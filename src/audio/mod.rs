@@ -131,16 +131,80 @@ pub fn assert_generic_buffer(audio: &GenericAudioBuffer) {
 }
 
 #[cfg(test)]
+pub fn assert_generic_buffer_approx_eq(a: &GenericAudioBuffer, b: &GenericAudioBuffer) {
+    assert_eq!(a.spec(), b.spec());
+
+    macro_rules! assert_integer_planes_eq {
+        ($a:expr, $b:expr) => {{
+            for ch in 0..$a.num_planes() {
+                let a_plane = $a.plane(ch).unwrap();
+                let b_plane = $b.plane(ch).unwrap();
+                assert_eq!(a_plane, b_plane);
+            }
+        }};
+    }
+
+    macro_rules! assert_float_planes_approx_eq {
+        ($a:expr, $b:expr, $epsilon:expr) => {{
+            for ch in 0..$a.num_planes() {
+                let a_plane = $a.plane(ch).unwrap();
+                let b_plane = $b.plane(ch).unwrap();
+                assert_eq!(a_plane.len(), b_plane.len());
+                for (i, &sample) in a_plane.iter().enumerate() {
+                    assert!((sample - b_plane[i]).abs() < $epsilon);
+                }
+            }
+        }};
+    }
+
+    match (a, b) {
+        (GenericAudioBuffer::U8(a), GenericAudioBuffer::U8(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::U16(a), GenericAudioBuffer::U16(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::U24(a), GenericAudioBuffer::U24(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::U32(a), GenericAudioBuffer::U32(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::S8(a), GenericAudioBuffer::S8(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::S16(a), GenericAudioBuffer::S16(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::S24(a), GenericAudioBuffer::S24(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::S32(a), GenericAudioBuffer::S32(b)) => {
+            assert_integer_planes_eq!(a, b);
+        }
+        (GenericAudioBuffer::F32(a), GenericAudioBuffer::F32(b)) => {
+            assert_float_planes_approx_eq!(a, b, f32::EPSILON);
+        }
+        (GenericAudioBuffer::F64(a), GenericAudioBuffer::F64(b)) => {
+            assert_float_planes_approx_eq!(a, b, f64::EPSILON);
+        }
+        _ => panic!("Unsupported audio format"),
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use symphonia::core::audio::sample::SampleFormat;
 
-    use crate::audio::assert_generic_buffer;
     use crate::audio::export_buffer;
+    use crate::audio::{assert_generic_buffer, assert_generic_buffer_approx_eq};
 
     fn sine_export2processing_round_trip(target_sample_format: SampleFormat) {
         let buffer = crate::audio::test_buffer_f64();
         let exported = export_buffer(&buffer, target_sample_format);
         assert_generic_buffer(&exported);
+        let reexported = export_buffer(&buffer, target_sample_format);
+        assert_generic_buffer_approx_eq(&exported, &reexported);
     }
 
     #[test]

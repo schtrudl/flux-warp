@@ -37,3 +37,4 @@ ffmpeg-next = { version = "9", optional = true, default-features = false, featur
     "format",
 ] }
 flac-codec = "1.3.3"
+rayon = "1"
