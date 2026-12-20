@@ -2,6 +2,8 @@ use std::fs::File;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::markers::auda::Label;
+
 mod auda;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,48 +48,48 @@ impl TimeMarker {
     }
 }
 
-struct IntoTimeMarkersIterator<I> {
-    cur: Option<TimeMarker>,
-    iter: I,
-}
-
-impl<I> IntoTimeMarkersIterator<I> {
-    const fn new(iter: I) -> Self {
-        Self { cur: None, iter }
-    }
-}
-
-impl<I: Iterator<Item = (String, Duration, Duration)>> Iterator for IntoTimeMarkersIterator<I> {
-    type Item = TimeMarker;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        self.cur.take().or_else(|| {
-            self.iter.next().map(|(name, start, end)| {
-                let (tm, cur) = TimeMarker::from(&name, start, end);
-                self.cur = cur;
-                tm
-            })
-        })
-    }
-
-    #[inline]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lower, upper) = self.iter.size_hint();
-        (
-            lower,                // all are Points
-            upper.map(|x| x * 2), // all are Intervals
-        )
-    }
-}
-
 pub fn read_marker_file(path: &Path) -> Result<Vec<TimeMarker>, Box<dyn std::error::Error>> {
+    struct IntoTimeMarkersIterator<I> {
+        cur: Option<TimeMarker>,
+        iter: I,
+    }
+
+    impl<I> IntoTimeMarkersIterator<I> {
+        const fn new(iter: I) -> Self {
+            Self { cur: None, iter }
+        }
+    }
+
+    impl<I: Iterator<Item = Label>> Iterator for IntoTimeMarkersIterator<I> {
+        type Item = TimeMarker;
+
+        #[inline]
+        fn next(&mut self) -> Option<Self::Item> {
+            self.cur.take().or_else(|| {
+                self.iter.next().map(|Label { start, end, text }| {
+                    let (tm, cur) = TimeMarker::from(&text, start.0, end.0);
+                    self.cur = cur;
+                    tm
+                })
+            })
+        }
+
+        #[inline]
+        fn size_hint(&self) -> (usize, Option<usize>) {
+            let (lower, upper) = self.iter.size_hint();
+            (
+                lower,                // all are Points
+                upper.map(|x| x * 2), // all are Intervals
+            )
+        }
+    }
+
     match path.extension() {
         Some(ext) if ext == "vtt" => {
             let file = File::open(path)?;
             let web_vtt = vtt::WebVtt::from_reader(file)?;
             Ok(IntoTimeMarkersIterator::new(web_vtt.cues.iter().map(|c| {
-                (
+                Label::new(
                     c.payload.clone(),
                     c.start.as_duration(),
                     c.end.as_duration(),
@@ -105,7 +107,7 @@ pub fn read_marker_file(path: &Path) -> Result<Vec<TimeMarker>, Box<dyn std::err
             }
             let subtitles = srtlib::Subtitles::parse_from_file(path, None)?;
             Ok(IntoTimeMarkersIterator::new(subtitles.into_iter().map(|x| {
-                (
+                Label::new(
                     x.text,
                     srt_timestamp_to_time_marker(&x.start_time),
                     srt_timestamp_to_time_marker(&x.end_time),
@@ -121,45 +123,46 @@ pub fn read_marker_file(path: &Path) -> Result<Vec<TimeMarker>, Box<dyn std::err
     }
 }
 
-struct FromTimeMarkersIterator<I> {
-    iter: I,
-}
-
-impl<I> FromTimeMarkersIterator<I> {
-    const fn new(iter: I) -> Self {
-        Self { iter }
-    }
-}
-
-impl<'a, I: Iterator<Item = &'a TimeMarker>> Iterator for FromTimeMarkersIterator<I> {
-    type Item = (&'a str, Duration, Duration);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.iter.next().map(|tm| {
-            let end = if tm.ty == MarkerType::RegionStart {
-                let next_tm = self.iter.next().expect("Expected interval end marker");
-                assert!(
-                    next_tm.ty == MarkerType::RegionEnd,
-                    "Expected interval end marker"
-                );
-                next_tm.t
-            } else {
-                tm.t
-            };
-            (tm.name.as_str(), tm.t, end)
-        })
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lower, upper) = self.iter.size_hint();
-        (lower / 2, upper)
-    }
-}
-
+#[cfg(test)]
 pub fn write_marker_file(
     path: &Path,
     markers: &[TimeMarker],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    struct FromTimeMarkersIterator<I> {
+        iter: I,
+    }
+
+    impl<I> FromTimeMarkersIterator<I> {
+        const fn new(iter: I) -> Self {
+            Self { iter }
+        }
+    }
+
+    impl<'a, I: Iterator<Item = &'a TimeMarker>> Iterator for FromTimeMarkersIterator<I> {
+        type Item = (&'a str, Duration, Duration);
+
+        fn next(&mut self) -> Option<Self::Item> {
+            self.iter.next().map(|tm| {
+                let end = if tm.ty == MarkerType::RegionStart {
+                    let next_tm = self.iter.next().expect("Expected interval end marker");
+                    assert!(
+                        next_tm.ty == MarkerType::RegionEnd,
+                        "Expected interval end marker"
+                    );
+                    next_tm.t
+                } else {
+                    tm.t
+                };
+                (tm.name.as_str(), tm.t, end)
+            })
+        }
+
+        fn size_hint(&self) -> (usize, Option<usize>) {
+            let (lower, upper) = self.iter.size_hint();
+            (lower / 2, upper)
+        }
+    }
+
     match path.extension() {
         Some(ext) if ext == "vtt" => {
             let web_vtt = vtt::WebVtt {

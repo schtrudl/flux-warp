@@ -1,4 +1,4 @@
-//! Provides functionality for reading and writing marker labels in the Audacity label file format,
+//! Provides functionality for reading and writing marker labels in the [Audacity label file format](https://manual.audacityteam.org/man/importing_and_exporting_labels.html),
 //! which are tab-separated text files containing start and end times along with labels.
 //!
 //! Firstly we parse them as string CSV and then read them directly into Duration
@@ -7,18 +7,29 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::error::Error;
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::time::Duration;
 
-#[derive(Serialize, Deserialize)]
-struct Label {
-    start: Seconds,
-    end: Seconds,
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Debug)]
+pub struct Label {
+    pub start: Seconds,
+    pub end: Seconds,
     #[serde(default)]
-    text: String,
+    pub text: String,
 }
 
-struct Seconds(Duration);
+impl Label {
+    pub fn new(text: String, start: Duration, end: Duration) -> Self {
+        Self {
+            start: Seconds(start),
+            end: Seconds(end),
+            text,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+pub struct Seconds(pub Duration);
 
 impl Serialize for Seconds {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -82,9 +93,7 @@ fn parse_seconds(value: &str) -> Result<Duration, &'static str> {
     Ok(Duration::new(seconds, nanos))
 }
 
-pub(super) fn read<R: Read>(
-    reader: R,
-) -> Result<Vec<(String, Duration, Duration)>, Box<dyn Error>> {
+pub(super) fn read<R: Read>(reader: R) -> Result<Vec<Label>, Box<dyn Error>> {
     let mut csv = csv::ReaderBuilder::new()
         .delimiter(b'\t')
         .has_headers(false)
@@ -98,15 +107,16 @@ pub(super) fn read<R: Read>(
         }
 
         let label: Label = record.deserialize(None)?;
-        labels.push((label.text, label.start.0, label.end.0));
+        labels.push(label);
     }
 
     Ok(labels)
 }
 
+#[cfg(test)]
 pub(super) fn write<W, I>(writer: W, labels: I) -> Result<(), Box<dyn Error>>
 where
-    W: Write,
+    W: std::io::Write,
     I: IntoIterator<Item = (String, Duration, Duration)>,
 {
     let mut csv = csv::WriterBuilder::new()
@@ -136,7 +146,7 @@ mod tests {
 
         assert_eq!(
             labels,
-            vec![(
+            vec![Label::new(
                 "point".to_string(),
                 Duration::from_secs(1),
                 Duration::from_secs(1)

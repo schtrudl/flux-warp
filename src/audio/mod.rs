@@ -24,6 +24,7 @@ pub trait Decoder {
 }
 
 pub trait Encoder {
+    #[allow(unused, reason = "Used for tests")]
     fn supported_sample_format() -> &'static [SampleFormat];
     fn write(path: &Path, audio: &GenericAudioBuffer) -> Result<(), Box<dyn Error>>;
 }
@@ -88,6 +89,7 @@ pub fn processing_buffer(audio: &GenericAudioBuffer) -> AudioBuffer<f64> {
     buffer
 }
 
+#[cfg(test)]
 pub fn export_buffer(
     audio: &AudioBuffer<f64>,
     target_sample_format: SampleFormat,
@@ -108,6 +110,31 @@ pub fn export_buffer(
         GenericAudioBuffer::F64(audio_buffer) => audio_buffer.copy_from(audio),
     }
     buffer
+}
+
+pub fn pack_export_buffer(
+    data: &[Vec<f64>],
+    spec: AudioSpec,
+    target_sample_format: SampleFormat,
+) -> GenericAudioBuffer {
+    let num_channels = data.len();
+    assert_eq!(num_channels, spec.channels().count());
+    let num_frames = data[0].len();
+    let mut audio = GenericAudioBuffer::new(target_sample_format, spec, num_frames);
+    audio.resize_uninit(num_frames);
+    match &mut audio {
+        GenericAudioBuffer::U8(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::U16(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::U24(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::U32(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::S8(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::S16(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::S24(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::S32(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::F32(buffer) => buffer.copy_from_slice_planar(data),
+        GenericAudioBuffer::F64(buffer) => buffer.copy_from_slice_planar(data),
+    }
+    audio
 }
 
 #[cfg(test)]
@@ -196,8 +223,10 @@ pub fn assert_generic_buffer_approx_eq(a: &GenericAudioBuffer, b: &GenericAudioB
 mod tests {
     use symphonia::core::audio::sample::SampleFormat;
 
-    use crate::audio::export_buffer;
-    use crate::audio::{assert_generic_buffer, assert_generic_buffer_approx_eq};
+    use crate::audio::{AudioAccess, AudioSpec, Channels};
+    use crate::audio::{
+        assert_generic_buffer, assert_generic_buffer_approx_eq, export_buffer, pack_export_buffer,
+    };
 
     fn sine_export2processing_round_trip(target_sample_format: SampleFormat) {
         let buffer = crate::audio::test_buffer_f64();
@@ -205,6 +234,16 @@ mod tests {
         assert_generic_buffer(&exported);
         let reexported = export_buffer(&buffer, target_sample_format);
         assert_generic_buffer_approx_eq(&exported, &reexported);
+
+        let data = (0..buffer.num_planes())
+            .map(|ch| buffer.plane(ch).unwrap().to_vec())
+            .collect::<Vec<_>>();
+        let packed = pack_export_buffer(
+            &data,
+            AudioSpec::new(44_100, Channels::Discrete(2)),
+            target_sample_format,
+        );
+        assert_generic_buffer_approx_eq(&exported, &packed);
     }
 
     #[test]

@@ -2,10 +2,10 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Parser;
-use symphonia::core::audio::{Audio as _, AudioBuffer, AudioMut as _};
+use symphonia::core::audio::Audio as _;
 
 use crate::audio::{
-    export_buffer, processing_buffer, read_audio_file, sample_format, write_audio_file,
+    pack_export_buffer, processing_buffer, read_audio_file, sample_format, write_audio_file,
 };
 use crate::markers::read_marker_file;
 use crate::methods::Method as _;
@@ -82,19 +82,14 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
             ),
         })
         .collect::<Vec<_>>();
-    // TODO(perf): avoid this alloc
-    let cap = processed_audio.first().map(Vec::len).unwrap_or_default();
-    let mut processing_audio = AudioBuffer::new(processing_audio.spec().clone(), cap);
-    processing_audio.resize_uninit(cap);
-    processed_audio.iter().enumerate().for_each(|(ch, plane)| {
-        processing_audio
-            .plane_mut(ch)
-            .unwrap()
-            .copy_from_slice(plane);
-    });
+
     write_audio_file(
         cli_target_audio,
-        &export_buffer(&processing_audio, sample_format(&input_audio)),
+        &pack_export_buffer(
+            &processed_audio,
+            input_audio.spec().clone(),
+            sample_format(&input_audio),
+        ),
     )?;
     Ok(())
 }
