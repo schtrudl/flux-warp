@@ -4,12 +4,14 @@ use std::path::PathBuf;
 use clap::Parser;
 
 use crate::audio::{
-    pack_export_buffer, processing_buffer, read_audio_file, sample_format, write_audio_file,
+    apply_start_start_aligned, pack_export_buffer, processing_buffer, read_audio_file,
+    sample_format, write_audio_file,
 };
 use crate::markers::read_marker_file;
 use crate::methods::Method as _;
 
 mod audio;
+mod mapper;
 mod markers;
 mod methods;
 
@@ -37,6 +39,10 @@ struct Args {
     /// Method to use for processing the audio
     #[clap(subcommand)]
     method: Method,
+
+    /// Strategy to align the start of the audio
+    #[arg(default_value_t)]
+    start_align: mapper::StartAlign,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -69,6 +75,11 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
     assert_eq!(cli.input_audio.extension(), cli_target_audio.extension());
     let input_time_markers = read_marker_file(&cli.input_time_markers)?;
     let target_time_markers = read_marker_file(&cli.target_time_markers)?;
+    let mapper = mapper::Mapper::from_time_markers(
+        &input_time_markers,
+        &target_time_markers,
+        cli.start_align,
+    )?;
     let input_audio = read_audio_file(&cli.input_audio)?;
     let processed_audio = match cli.method {
         Method::Identity => pack_export_buffer(
@@ -76,7 +87,11 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
                 &(),
                 &input_time_markers,
                 input_audio.spec().clone(),
-                &processing_buffer(&input_audio),
+                &apply_start_start_aligned(
+                    mapper.start_aligned(),
+                    input_audio.spec(),
+                    processing_buffer(&input_audio),
+                ),
                 &target_time_markers,
             ),
             input_audio.spec().clone(),
@@ -108,6 +123,7 @@ fn test_identity() {
         target_time_markers: PathBuf::from("src/markers/ex_markers.txt"),
         target_audio: None,
         method: Method::Identity,
+        start_align: mapper::StartAlign::None,
     };
     let result = main_pipeline(cli);
     assert!(result.is_ok());

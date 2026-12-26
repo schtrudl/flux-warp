@@ -151,6 +151,25 @@ where
     audio
 }
 
+pub fn apply_start_start_aligned<S: ConvertibleSample>(
+    start_aligned: crate::mapper::StartAligned,
+    spec: &AudioSpec,
+    mut data: Vec<Vec<S>>,
+) -> Vec<Vec<S>> {
+    match start_aligned {
+        crate::mapper::StartAligned::Aligned => data,
+        crate::mapper::StartAligned::TimeStretch => data,
+        crate::mapper::StartAligned::InsertSilence(duration) => {
+            let silent_samples = (duration.as_secs_f64() * spec.rate() as f64) as usize;
+            for channel_plane in &mut data {
+                channel_plane.splice(0..0, std::iter::repeat_n(S::MID, silent_samples));
+            }
+            data
+        }
+        crate::mapper::StartAligned::Offset(_duration) => data,
+    }
+}
+
 #[cfg(test)]
 pub fn test_buffer_f64() -> AudioBuffer<f64> {
     let data = [1.0, 0.5, 0.0, 0.0, -0.5, -1.0];

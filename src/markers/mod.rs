@@ -21,7 +21,15 @@ pub struct TimeMarker {
 }
 
 impl TimeMarker {
-    fn from(name: &str, start: Duration, end: Duration) -> (Self, Option<Self>) {
+    pub fn new(name: &str, t: Duration) -> Self {
+        Self {
+            name: name.to_string(),
+            t,
+            ty: MarkerType::Point,
+        }
+    }
+
+    pub fn from(name: &str, start: Duration, end: Duration) -> (Self, Option<Self>) {
         if start == end {
             (
                 Self {
@@ -44,6 +52,26 @@ impl TimeMarker {
                     ty: MarkerType::RegionEnd,
                 }),
             )
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn t(&self) -> Duration {
+        self.t
+    }
+
+    pub fn ty(&self) -> MarkerType {
+        self.ty
+    }
+
+    pub fn with_offset(&self, duration: Duration) -> Self {
+        Self {
+            name: self.name.clone(),
+            t: self.t + duration,
+            ty: self.ty,
         }
     }
 }
