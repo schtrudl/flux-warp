@@ -1,0 +1,6 @@
+{
+  "beat_accent_reset_ratio": 0.82,
+  "beat_interval_min_ratio": 0.945,
+  "beat_interval_max_ratio": 0.947,
+  "extend_fading_tail": true
+}
