@@ -2,14 +2,12 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Parser;
-use symphonia::core::audio::Audio as _;
 
 use crate::audio::{
     pack_export_buffer, processing_buffer, read_audio_file, sample_format, write_audio_file,
 };
 use crate::markers::read_marker_file;
 use crate::methods::Method as _;
-use rayon::prelude::*;
 
 mod audio;
 mod markers;
@@ -44,6 +42,8 @@ struct Args {
 #[derive(clap::Subcommand, Debug)]
 enum Method {
     Identity,
+    #[cfg(feature = "rubberband")]
+    RubberBand,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -70,27 +70,29 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
     let input_time_markers = read_marker_file(&cli.input_time_markers)?;
     let target_time_markers = read_marker_file(&cli.target_time_markers)?;
     let input_audio = read_audio_file(&cli.input_audio)?;
-    let processing_audio = processing_buffer(&input_audio);
-    let processed_audio = (0..processing_audio.num_planes())
-        .into_par_iter()
-        .map(|ch| match cli.method {
-            Method::Identity => methods::IdentityMethod::process(
+    let processed_audio = match cli.method {
+        Method::Identity => pack_export_buffer(
+            &methods::IdentityMethod::process(
                 &(),
                 &input_time_markers,
-                processing_audio.plane(ch).unwrap(),
+                input_audio.spec().clone(),
+                &processing_buffer(&input_audio),
                 &target_time_markers,
             ),
-        })
-        .collect::<Vec<_>>();
-
-    write_audio_file(
-        cli_target_audio,
-        &pack_export_buffer(
-            &processed_audio,
             input_audio.spec().clone(),
             sample_format(&input_audio),
         ),
-    )?;
+        #[cfg(feature = "rubberband")]
+        Method::RubberBand => methods::RubberBand::process(
+            &(),
+            &input_time_markers,
+            input_audio.spec().clone(),
+            processing_buffer(&input_audio),
+            &target_time_markers,
+        ),
+    };
+
+    write_audio_file(cli_target_audio, &processed_audio)?;
     Ok(())
 }
 

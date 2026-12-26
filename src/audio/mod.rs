@@ -1,6 +1,7 @@
 //! Module for reading/writing audio files
 
-use symphonia::core::audio::sample::{SampleFormat, i24};
+use symphonia::core::audio::conv::{ConvertibleSample, FromSample};
+use symphonia::core::audio::sample::{SampleFormat, i24, u24};
 use symphonia::core::audio::{Audio as AudioAccess, AudioBuffer, AudioMut};
 use symphonia::core::audio::{AudioSpec, Channels};
 
@@ -82,10 +83,11 @@ pub fn write_audio_file(path: &Path, audio: &GenericAudioBuffer) -> Result<(), B
     Err("unsupported output audio format".into())
 }
 
-pub fn processing_buffer(audio: &GenericAudioBuffer) -> AudioBuffer<f64> {
-    let mut buffer = AudioBuffer::<f64>::new(audio.spec().clone(), audio.frames());
-    buffer.resize_uninit(audio.frames());
-    audio.copy_to(&mut buffer);
+pub fn processing_buffer<S: ConvertibleSample>(audio: &GenericAudioBuffer) -> Vec<Vec<S>> {
+    let num_channels = audio.spec().channels().count();
+    let num_samples = audio.samples_planar();
+    let mut buffer = vec![vec![S::MID; num_samples]; num_channels];
+    audio.copy_to_slice_planar(&mut buffer);
     buffer
 }
 
@@ -112,11 +114,23 @@ pub fn export_buffer(
     buffer
 }
 
-pub fn pack_export_buffer(
-    data: &[Vec<f64>],
+pub fn pack_export_buffer<S: ConvertibleSample>(
+    data: &[Vec<S>],
     spec: AudioSpec,
     target_sample_format: SampleFormat,
-) -> GenericAudioBuffer {
+) -> GenericAudioBuffer
+where
+    u8: FromSample<S>,
+    u16: FromSample<S>,
+    u24: FromSample<S>,
+    u32: FromSample<S>,
+    i8: FromSample<S>,
+    i16: FromSample<S>,
+    i24: FromSample<S>,
+    i32: FromSample<S>,
+    f32: FromSample<S>,
+    f64: FromSample<S>,
+{
     let num_channels = data.len();
     assert_eq!(num_channels, spec.channels().count());
     let num_frames = data[0].len();
@@ -149,12 +163,12 @@ pub fn test_buffer_f64() -> AudioBuffer<f64> {
 
 #[cfg(test)]
 pub fn assert_generic_buffer(audio: &GenericAudioBuffer) {
-    let data = [1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
-    let processed = processing_buffer(audio);
-    let mut end: Vec<f64> = Vec::new();
-    processed.copy_to_vec_interleaved(&mut end);
-    assert!((end[0] - data[0]).abs() < 1e-2);
-    assert_eq!(end[1..], data[1..]);
+    let data = [[1.0, 0.0, -0.5], [0.5, 0.0, -1.0]];
+    let processed = processing_buffer::<f64>(audio);
+    assert!((processed[0][0] - data[0][0]).abs() < 1e-2);
+    assert!((processed[1][0] - data[1][0]).abs() < 1e-2);
+    assert_eq!(processed[0][1..], data[0][1..]);
+    assert_eq!(processed[1][1..], data[1][1..]);
 }
 
 #[cfg(test)]
