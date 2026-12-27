@@ -1,6 +1,7 @@
 use symphonia::core::audio::AudioSpec;
 
 use crate::markers::TimeMarker;
+use std::time::Duration;
 
 #[cfg(feature = "rubberband")]
 mod rubberband;
@@ -11,10 +12,9 @@ pub trait Method {
 
     fn process(
         options: &Self::Options,
-        input_time_markers: &[TimeMarker],
+        time_markers_map: &[(Duration, TimeMarker)],
         audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
-        target_time_markers: &[TimeMarker],
     ) -> Vec<Vec<Self::S>>;
 }
 
@@ -26,10 +26,9 @@ impl Method for IdentityMethod {
 
     fn process(
         _options: &Self::Options,
-        _input_time_markers: &[TimeMarker],
+        _time_markers_map: &[(Duration, TimeMarker)],
         _audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
-        _target_time_markers: &[TimeMarker],
     ) -> Vec<Vec<Self::S>> {
         audio.to_vec()
     }

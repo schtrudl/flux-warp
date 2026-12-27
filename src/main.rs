@@ -85,14 +85,13 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
         Method::Identity => pack_export_buffer(
             &methods::IdentityMethod::process(
                 &(),
-                &input_time_markers,
+                mapper.matched_markers(),
                 input_audio.spec().clone(),
                 &apply_start_start_aligned(
                     mapper.start_aligned(),
                     input_audio.spec(),
                     processing_buffer(&input_audio),
                 ),
-                &target_time_markers,
             ),
             input_audio.spec().clone(),
             sample_format(&input_audio),

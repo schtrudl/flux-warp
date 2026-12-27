@@ -21,6 +21,7 @@ pub struct TimeMarker {
 }
 
 impl TimeMarker {
+    #[allow(dead_code)]
     pub fn new(name: &str, t: Duration) -> Self {
         Self {
             name: name.to_string(),
@@ -55,6 +56,7 @@ impl TimeMarker {
         }
     }
 
+    #[allow(dead_code)]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -63,6 +65,7 @@ impl TimeMarker {
         self.t
     }
 
+    #[allow(dead_code)]
     pub fn ty(&self) -> MarkerType {
         self.ty
     }
