@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["ffmpeg"]
+default = ["ffmpeg", "rubberband"]
 ffmpeg = ["dep:ffmpeg-next"]
 rubberband = ["dep:rubberband"]
 
