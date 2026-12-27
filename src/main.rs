@@ -12,7 +12,7 @@ mod mapper;
 mod markers;
 mod methods;
 
-/// Simple program to greet a person
+/// Time warping/stretching of audio based on (possibly fluctuating) time markers
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
@@ -38,7 +38,7 @@ struct Args {
     method: Method,
 
     /// Strategy to align the start of the audio
-    #[arg(default_value_t)]
+    #[arg(value_enum, default_value_t)]
     start_align: mapper::StartAlign,
 }
 

@@ -23,16 +23,6 @@ pub enum StartAlign {
     PadPanic,
 }
 
-impl std::fmt::Display for StartAlign {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StartAlign::None => write!(f, "None"),
-            StartAlign::PadOffset => write!(f, "PadOffset"),
-            StartAlign::PadPanic => write!(f, "PadPanic"),
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum StartAligned {
     Aligned,
