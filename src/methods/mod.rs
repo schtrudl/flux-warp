@@ -1,12 +1,18 @@
-use symphonia::core::audio::AudioSpec;
-
-use crate::markers::TimeMarker;
 use std::time::Duration;
 
+use symphonia::core::audio::{AudioSpec, GenericAudioBuffer};
+
+use crate::audio::{
+    apply_start_start_aligned, pack_export_buffer, processing_buffer, sample_format,
+};
+use crate::mapper::Mapper;
+use crate::markers::TimeMarker;
+
+mod id;
 #[cfg(feature = "rubberband")]
 mod rubberband;
 
-pub trait Method {
+pub(super) trait MethodInterface {
     type Options;
     type S;
 
@@ -18,18 +24,47 @@ pub trait Method {
     ) -> Vec<Vec<Self::S>>;
 }
 
-pub struct IdentityMethod;
+#[derive(clap::Subcommand, Debug)]
+pub enum Method {
+    Identity,
+    #[cfg(feature = "rubberband")]
+    RubberBand(rubberband::RubberBandOptions),
+}
 
-impl Method for IdentityMethod {
-    type Options = ();
-    type S = f64;
-
-    fn process(
-        _options: &Self::Options,
-        _time_markers_map: &[(Duration, TimeMarker)],
-        _audio_spec: AudioSpec,
-        audio: &[Vec<Self::S>],
-    ) -> Vec<Vec<Self::S>> {
-        audio.to_vec()
+pub fn apply_method(
+    method: &Method,
+    mapper: Mapper,
+    input_audio: GenericAudioBuffer,
+) -> GenericAudioBuffer {
+    match method {
+        Method::Identity => pack_export_buffer(
+            &id::IdentityMethod::process(
+                &(),
+                mapper.matched_markers(),
+                input_audio.spec().clone(),
+                &apply_start_start_aligned(
+                    mapper.start_aligned(),
+                    input_audio.spec(),
+                    processing_buffer(&input_audio),
+                ),
+            ),
+            input_audio.spec().clone(),
+            sample_format(&input_audio),
+        ),
+        #[cfg(feature = "rubberband")]
+        Method::RubberBand(options) => pack_export_buffer(
+            &rubberband::RubberBand::process(
+                options,
+                mapper.matched_markers(),
+                input_audio.spec().clone(),
+                &apply_start_start_aligned(
+                    mapper.start_aligned(),
+                    input_audio.spec(),
+                    processing_buffer(&input_audio),
+                ),
+            ),
+            input_audio.spec().clone(),
+            sample_format(&input_audio),
+        ),
     }
 }

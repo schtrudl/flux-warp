@@ -3,12 +3,9 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::audio::{
-    apply_start_start_aligned, pack_export_buffer, processing_buffer, read_audio_file,
-    sample_format, write_audio_file,
-};
+use crate::audio::{read_audio_file, write_audio_file};
 use crate::markers::read_marker_file;
-use crate::methods::Method as _;
+use crate::methods::{Method, apply_method};
 
 mod audio;
 mod mapper;
@@ -45,13 +42,6 @@ struct Args {
     start_align: mapper::StartAlign,
 }
 
-#[derive(clap::Subcommand, Debug)]
-enum Method {
-    Identity,
-    #[cfg(feature = "rubberband")]
-    RubberBand,
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     env_logger::init();
     let cli = Args::parse();
@@ -81,37 +71,14 @@ fn main_pipeline(mut cli: Args) -> Result<(), Box<dyn Error>> {
         cli.start_align,
     )?;
     let input_audio = read_audio_file(&cli.input_audio)?;
-    let processed_audio = match cli.method {
-        Method::Identity => pack_export_buffer(
-            &methods::IdentityMethod::process(
-                &(),
-                mapper.matched_markers(),
-                input_audio.spec().clone(),
-                &apply_start_start_aligned(
-                    mapper.start_aligned(),
-                    input_audio.spec(),
-                    processing_buffer(&input_audio),
-                ),
-            ),
-            input_audio.spec().clone(),
-            sample_format(&input_audio),
-        ),
-        #[cfg(feature = "rubberband")]
-        Method::RubberBand => methods::RubberBand::process(
-            &(),
-            &input_time_markers,
-            input_audio.spec().clone(),
-            processing_buffer(&input_audio),
-            &target_time_markers,
-        ),
-    };
+    let processed_audio = apply_method(&cli.method, mapper, input_audio);
 
     write_audio_file(cli_target_audio, &processed_audio)?;
     Ok(())
 }
 
 #[test]
-fn test_identity() {
+fn test_identity_pipeline() {
     let directory = tempfile::tempdir().unwrap();
     let input_audio = directory.path().join("stereo-sine-s16.flac");
     let output_audio = directory.path().join("stereo-sine-s16.warped.flac");
