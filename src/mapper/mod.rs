@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use crate::markers::TimeMarker;
 
+// mod common;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum StartAlign {
     /// Will be time-stratched
@@ -42,7 +44,7 @@ impl StartAligned {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Mapper {
     start_aligned: StartAligned,
     matched_markers: Vec<(Duration, TimeMarker)>,
