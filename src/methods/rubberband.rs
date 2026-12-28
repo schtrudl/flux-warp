@@ -1,9 +1,7 @@
-use std::time::Duration;
-
 use rubberband::{Options, Stretcher};
 use symphonia::core::audio::AudioSpec;
 
-use crate::markers::TimeMarker;
+use crate::mapper::MatchedMarker;
 use crate::methods::MethodInterface;
 
 #[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
@@ -284,7 +282,7 @@ impl MethodInterface for RubberBand {
 
     fn process(
         options: &Self::Options,
-        time_markers_map: &[(Duration, TimeMarker)],
+        time_markers_map: &[MatchedMarker],
         audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>> {

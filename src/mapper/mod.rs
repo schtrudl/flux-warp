@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use crate::markers::TimeMarker;
 
+pub type MatchedMarker = (Duration, TimeMarker);
+
 // mod common;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -33,21 +35,10 @@ pub enum StartAligned {
     Offset(Duration),
 }
 
-impl StartAligned {
-    const fn is_aligned(&self) -> bool {
-        match self {
-            StartAligned::Aligned => true,
-            StartAligned::TimeStretch => false,
-            StartAligned::InsertSilence(_) => true,
-            StartAligned::Offset(_) => true,
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Mapper {
     start_aligned: StartAligned,
-    matched_markers: Vec<(Duration, TimeMarker)>,
+    matched_markers: Vec<MatchedMarker>,
 }
 
 impl Mapper {
@@ -55,7 +46,7 @@ impl Mapper {
         self.start_aligned
     }
 
-    pub fn matched_markers(&self) -> &[(Duration, TimeMarker)] {
+    pub fn matched_markers(&self) -> &[MatchedMarker] {
         &self.matched_markers
     }
 
@@ -113,7 +104,7 @@ impl Mapper {
             StartAligned::InsertSilence(duration) => (duration, Duration::ZERO),
             StartAligned::Offset(duration) => (Duration::ZERO, duration),
         };
-        let matched_markers: Vec<(Duration, TimeMarker)> = source_time_markers
+        let mut matched_markers: Vec<MatchedMarker> = source_time_markers
             .iter()
             .zip(target_time_markers.iter())
             .map(|(source, target)| {
@@ -123,16 +114,22 @@ impl Mapper {
                 )
             })
             .collect();
-        if start_aligned.is_aligned() {
-            let (first_source, first_target) = &matched_markers[0];
-            debug_assert_eq!(*first_source, first_target.t());
-            log::info!("Start is aligned");
+        if matches!(start_aligned, StartAligned::TimeStretch) {
+            // Insert a zero marker at the beginning for time stretch alignment
+            // this ensures that the first marker prestart stuff will also be stretched appropriately
+            matched_markers.insert(0, zero_matched_marker());
         }
+        let (first_source, first_target) = &matched_markers[0];
+        debug_assert_eq!(*first_source, first_target.t());
         Ok(Self {
             start_aligned,
             matched_markers,
         })
     }
+}
+
+fn zero_matched_marker() -> MatchedMarker {
+    (Duration::ZERO, TimeMarker::new("__ZERO__", Duration::ZERO))
 }
 
 #[test]
@@ -148,10 +145,13 @@ fn test_no_start_alignment() {
         mapper,
         Mapper {
             start_aligned: StartAligned::TimeStretch,
-            matched_markers: vec![(
-                Duration::from_secs(1),
-                TimeMarker::new("b1", Duration::from_secs(3))
-            )],
+            matched_markers: vec![
+                zero_matched_marker(),
+                (
+                    Duration::from_secs(1),
+                    TimeMarker::new("b1", Duration::from_secs(3))
+                )
+            ],
         }
     );
     let mapper =
@@ -160,10 +160,13 @@ fn test_no_start_alignment() {
         mapper,
         Mapper {
             start_aligned: StartAligned::TimeStretch,
-            matched_markers: vec![(
-                Duration::from_secs(3),
-                TimeMarker::new("a1", Duration::from_secs(1))
-            )],
+            matched_markers: vec![
+                zero_matched_marker(),
+                (
+                    Duration::from_secs(3),
+                    TimeMarker::new("a1", Duration::from_secs(1))
+                )
+            ],
         }
     );
 }

@@ -1,8 +1,6 @@
-use std::time::Duration;
-
 use symphonia::core::audio::AudioSpec;
 
-use crate::markers::TimeMarker;
+use crate::mapper::MatchedMarker;
 use crate::methods::MethodInterface;
 
 pub struct IdentityMethod;
@@ -13,7 +11,7 @@ impl MethodInterface for IdentityMethod {
 
     fn process(
         _options: &Self::Options,
-        _time_markers_map: &[(Duration, TimeMarker)],
+        _time_markers_map: &[MatchedMarker],
         _audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>> {

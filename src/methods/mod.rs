@@ -1,12 +1,9 @@
-use std::time::Duration;
-
 use symphonia::core::audio::{AudioSpec, GenericAudioBuffer};
 
 use crate::audio::{
     apply_start_start_aligned, pack_export_buffer, processing_buffer, sample_format,
 };
-use crate::mapper::Mapper;
-use crate::markers::TimeMarker;
+use crate::mapper::{Mapper, MatchedMarker};
 
 mod id;
 #[cfg(feature = "rubberband")]
@@ -18,7 +15,7 @@ pub(super) trait MethodInterface {
 
     fn process(
         options: &Self::Options,
-        time_markers_map: &[(Duration, TimeMarker)],
+        time_markers_map: &[MatchedMarker],
         audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>>;
