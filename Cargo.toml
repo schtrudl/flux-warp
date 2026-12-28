@@ -12,25 +12,26 @@ rubberband = ["dep:rubberband"]
 tempfile = "3"
 
 [dependencies]
+# misc
+log = "0.4"
+# markers
 csv = "1"
 vtt = "1"
 srtlib = "0.2"
-serde = {"version" = "1", "features" = ["derive"]}
-env_logger = "0.11"
-log = "0.4"
-clap = { version = "4", features = ["derive"] }
+serde = { "version" = "1", "features" = ["derive"] }
+# audio
 symphonia = { version = "0.6", default-features = true, features = [
-    "aac",
-    "adpcm",
-    "aiff",
-    "alac",
-    "isomp4",
-    "mkv",
-    "mp3",
-    "ogg",
+    #"aac",
+    #"adpcm",
+    #"aiff",
+    #"alac",
+    #"isomp4",
+    #"mkv",
+    #"mp3",
+    #"ogg",
     "opt-simd",
-    "pcm",
-    "vorbis",
+    #"pcm",
+    #"vorbis",
 ] }
 hound = "3.5"
 ffmpeg-next = { version = "9", optional = true, default-features = false, features = [
@@ -38,5 +39,11 @@ ffmpeg-next = { version = "9", optional = true, default-features = false, featur
     "format",
 ] }
 flac-codec = "1.3.3"
-rayon = "1"
+# cli
+env_logger = "0.11"
+clap = { version = "4", features = ["derive"] }
+# processing
+rustfft = "6"
+realfft = "3"
+ruststft = "0.4"
 rubberband = { version = "0.1", optional = true }
