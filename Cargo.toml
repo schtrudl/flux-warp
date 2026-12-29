@@ -42,8 +42,11 @@ flac-codec = "1.3.3"
 # cli
 env_logger = "0.11"
 clap = { version = "4", features = ["derive"] }
+# multi-processing (in most cases we do at least parallel per channel)
+rayon = "1"
+ndarray = "0.16"
 # processing
 rustfft = "6"
 realfft = "3"
-ruststft = "0.4"
+ruststft = { version = "0.4", features = ["rayon", "ndarray"] }
 rubberband = { version = "0.1", optional = true }
