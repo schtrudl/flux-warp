@@ -8,18 +8,30 @@ use symphonia::core::audio::AudioSpec;
 use crate::mapper::MatchedMarker;
 use crate::methods::MethodInterface;
 
-const WINDOW_SIZE: usize = 256;
-const ANALYSIS_HOP_SIZE: usize = 64;
+#[derive(Debug, Clone, Copy, clap::Args)]
+pub struct WholePhaseVocoderOptions {
+    pub window_size: usize,
+    pub analysis_hop_size: usize,
+}
+
+impl Default for WholePhaseVocoderOptions {
+    fn default() -> Self {
+        Self {
+            window_size: 256,
+            analysis_hop_size: 64,
+        }
+    }
+}
 
 /// A phase vocoder that applies the time-scale ratio from the last matched marker to the full audio.
 pub struct WholePhaseVocoderMethod;
 
 impl MethodInterface for WholePhaseVocoderMethod {
-    type Options = ();
+    type Options = WholePhaseVocoderOptions;
     type S = f64;
 
     fn process(
-        _options: &Self::Options,
+        options: &Self::Options,
         time_markers_map: &[MatchedMarker],
         _audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
@@ -39,68 +51,72 @@ impl MethodInterface for WholePhaseVocoderMethod {
 
         audio
             .par_iter()
-            .map(|signal| stretch_a_channel(signal, stretch_ratio))
+            .map(|signal| options.stretch_a_channel(signal, stretch_ratio))
             .collect()
     }
 }
 
-/// <https://www.mathworks.com/help/audio/ug/pitch-shifting-and-time-dilation-using-a-phase-vocoder-in-matlab.html>
-fn stretch_a_channel(signal: &[f64], stretch_ratio: f64) -> Vec<f64> {
-    let synthesis_hop = ((ANALYSIS_HOP_SIZE as f64 * stretch_ratio).round() as usize).max(1);
-    let window_size = WINDOW_SIZE.max(synthesis_hop);
-    let squared_hann_window = Window::from_coefficients(
-        Window::<f64>::hann(window_size)
-            .coefficients()
-            .iter()
-            .map(|coefficient| coefficient.sqrt())
-            .collect(),
-    );
-    let mut stft = Stft::builder()
-        .window(squared_hann_window.clone())
-        .hop_size(ANALYSIS_HOP_SIZE)
-        .center(true)
-        .build()
-        .unwrap();
-    let stft_spectrogram = stft.spectrogram(signal);
+impl WholePhaseVocoderOptions {
+    /// <https://www.mathworks.com/help/audio/ug/pitch-shifting-and-time-dilation-using-a-phase-vocoder-in-matlab.html>
+    fn stretch_a_channel(&self, signal: &[f64], stretch_ratio: f64) -> Vec<f64> {
+        let synthesis_hop =
+            ((self.analysis_hop_size as f64 * stretch_ratio).round() as usize).max(1);
+        let window_size = self.window_size.max(synthesis_hop);
+        let squared_hann_window = Window::from_coefficients(
+            Window::<f64>::hann(window_size)
+                .coefficients()
+                .iter()
+                .map(|coefficient| coefficient.sqrt())
+                .collect(),
+        );
+        let mut stft = Stft::builder()
+            .window(squared_hann_window.clone())
+            .hop_size(self.analysis_hop_size)
+            .center(true)
+            .build()
+            .unwrap();
+        let stft_spectrogram = stft.spectrogram(signal);
 
-    let mut istft = Istft::builder()
-        .window(squared_hann_window)
-        .hop_size(synthesis_hop)
-        .center(true)
-        .build()
-        .unwrap();
-    let hop_ratio = synthesis_hop as f64 / ANALYSIS_HOP_SIZE as f64;
-    let bin_count = stft_spectrogram.n_freqs();
+        let mut istft = Istft::builder()
+            .window(squared_hann_window)
+            .hop_size(synthesis_hop)
+            .center(true)
+            .build()
+            .unwrap();
+        let hop_ratio = synthesis_hop as f64 / self.analysis_hop_size as f64;
+        let bin_count = stft_spectrogram.n_freqs();
 
-    let mut yprevangle = Array1::zeros(bin_count);
-    let mut ysangle = None;
+        let mut yprevangle = Array1::zeros(bin_count);
+        let mut ysangle = None;
 
-    let unwrap_data = Array1::from_iter(
-        (0..bin_count).map(|bin| TAU * bin as f64 * ANALYSIS_HOP_SIZE as f64 / window_size as f64),
-    );
+        let unwrap_data = Array1::from_iter(
+            (0..bin_count)
+                .map(|bin| TAU * bin as f64 * self.analysis_hop_size as f64 / window_size as f64),
+        );
 
-    stft_spectrogram.columns().for_each(|yfft| {
-        let yfft = Array1::from_iter(yfft);
-        let ymag = yfft.map(|bin| bin.norm());
-        let yangle = yfft.map(|bin| bin.arg());
-        let yunwrap = &yangle - &yprevangle - &unwrap_data;
-        let yunwrap = &yunwrap - (&yunwrap / TAU).round() * TAU;
-        let yunwrap = (yunwrap + &unwrap_data) * hop_ratio;
-        if let Some(ysangle) = &mut ysangle {
-            *ysangle += &yunwrap;
-        } else {
-            ysangle = Some(yangle.clone());
-        }
-        yprevangle = yangle;
-        let ys = ymag
-            .iter()
-            .zip(ysangle.as_ref().unwrap().iter())
-            .map(|(&mag, &angle)| Complex::from_polar(mag, angle))
-            .collect::<Vec<_>>();
-        istft.process_column(&ys).unwrap();
-    });
+        stft_spectrogram.columns().for_each(|yfft| {
+            let yfft = Array1::from_iter(yfft);
+            let ymag = yfft.map(|bin| bin.norm());
+            let yangle = yfft.map(|bin| bin.arg());
+            let yunwrap = &yangle - &yprevangle - &unwrap_data;
+            let yunwrap = &yunwrap - (&yunwrap / TAU).round() * TAU;
+            let yunwrap = (yunwrap + &unwrap_data) * hop_ratio;
+            if let Some(ysangle) = &mut ysangle {
+                *ysangle += &yunwrap;
+            } else {
+                ysangle = Some(yangle.clone());
+            }
+            yprevangle = yangle;
+            let ys = ymag
+                .iter()
+                .zip(ysangle.as_ref().unwrap().iter())
+                .map(|(&mag, &angle)| Complex::from_polar(mag, angle))
+                .collect::<Vec<_>>();
+            istft.process_column(&ys).unwrap();
+        });
 
-    istft.finish()
+        istft.finish()
+    }
 }
 
 #[test]
@@ -119,7 +135,7 @@ fn stretch_preserves_pitch_and_scales_length() {
     )];
 
     let output = WholePhaseVocoderMethod::process(
-        &(),
+        &WholePhaseVocoderOptions::default(),
         &markers,
         AudioSpec::new(
             sample_rate as u32,
@@ -156,7 +172,7 @@ fn stretch_preserves_off_bin_pitch() {
         TimeMarker::new("end", Duration::from_secs(3)),
     )];
     let output = WholePhaseVocoderMethod::process(
-        &(),
+        &WholePhaseVocoderOptions::default(),
         &markers,
         AudioSpec::new(
             sample_rate as u32,
@@ -188,7 +204,7 @@ fn stretch_preserves_off_bin_pitch() {
 fn empty_marker_map_leaves_audio_unchanged() {
     let audio = vec![vec![0.25, -0.5, 0.75]];
     let output = WholePhaseVocoderMethod::process(
-        &(),
+        &WholePhaseVocoderOptions::default(),
         &[],
         AudioSpec::new(8_000, symphonia::core::audio::Channels::Discrete(1)),
         &audio,

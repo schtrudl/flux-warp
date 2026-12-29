@@ -26,6 +26,7 @@ pub(super) trait MethodInterface {
 #[derive(clap::Subcommand, Debug)]
 pub enum Method {
     Identity,
+    WholePhaseVocoder(whole_phase_vocoder::WholePhaseVocoderOptions),
     #[cfg(feature = "rubberband")]
     RubberBand(rubberband::RubberBandOptions),
 }
@@ -50,6 +51,21 @@ pub fn apply_method(
             input_audio.spec().clone(),
             sample_format(&input_audio),
         ),
+        Method::WholePhaseVocoder(options) => pack_export_buffer(
+            &whole_phase_vocoder::WholePhaseVocoderMethod::process(
+                options,
+                mapper.matched_markers(),
+                input_audio.spec().clone(),
+                &apply_start_start_aligned(
+                    mapper.start_aligned(),
+                    input_audio.spec(),
+                    processing_buffer(&input_audio),
+                ),
+            ),
+            input_audio.spec().clone(),
+            sample_format(&input_audio),
+        ),
+
         #[cfg(feature = "rubberband")]
         Method::RubberBand(options) => pack_export_buffer(
             &rubberband::RubberBand::process(
