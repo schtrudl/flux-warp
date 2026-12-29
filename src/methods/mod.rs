@@ -9,6 +9,8 @@ mod id;
 #[cfg(feature = "rubberband")]
 mod rubberband;
 
+mod whole_phase_vocoder;
+
 pub(super) trait MethodInterface {
     type Options;
     type S;
