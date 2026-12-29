@@ -262,9 +262,9 @@ fn identity_phase_locking(
         // l is index of nearest peak
         let l = nearest_peak(k, &peaks);
         // (13)
-        let theta = xangle[k] - xangle[l];
+        let theta = yangle[l] - xangle[l];
         // (14) we apply directly on angles
-        yangle[l] + theta
+        xangle[k] + theta
     }))
 }
 
