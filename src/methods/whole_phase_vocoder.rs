@@ -21,7 +21,6 @@ pub enum PhaseLocking {
     #[default]
     None,
     Identity,
-    Scaled,
 }
 
 impl Default for WholePhaseVocoderOptions {
@@ -127,7 +126,6 @@ fn stretch_a_channel(
     let mut prev_xangle = Array1::zeros(bin_count);
     // synthesis angle
     let mut prev_yangle = None;
-    let mut previous_peaks = None;
 
     // k is the frequency bin index
     let omega_k = Array1::from_iter((0..bin_count).map(|k| TAU * k as f64 / window_size as f64));
@@ -139,34 +137,17 @@ fn stretch_a_channel(
         let mag = xfft.map(|bin| bin.norm());
         let xangle = xfft.map(|bin| bin.arg());
 
-        let yangle = match phase_locking {
-            PhaseLocking::None | PhaseLocking::Identity => frame_o_koder(
-                analysis_hop_size,
-                synthesis_hop_size,
-                &mut prev_xangle,
-                &mut prev_yangle,
-                &omega_k,
-                &expected_phase_advance,
-                &mag,
-                xangle,
-                matches!(phase_locking, PhaseLocking::Identity),
-            ),
-            PhaseLocking::Scaled => {
-                let (synthesis_angles, peaks) = scaled_phase_locking(
-                    &mag,
-                    &xangle,
-                    &omega_k,
-                    previous_peaks.as_deref(),
-                    &mut prev_xangle,
-                    &mut prev_yangle,
-                    analysis_hop_size,
-                    synthesis_hop_size,
-                );
-                previous_peaks = Some(peaks);
-                synthesis_angles
-            }
-        };
-
+        let yangle = frame_o_koder(
+            analysis_hop_size,
+            synthesis_hop_size,
+            &mut prev_xangle,
+            &mut prev_yangle,
+            &omega_k,
+            &expected_phase_advance,
+            &mag,
+            xangle,
+            matches!(phase_locking, PhaseLocking::Identity),
+        );
         let ys = mag
             .iter()
             .zip(yangle.iter())
@@ -266,107 +247,6 @@ fn identity_phase_locking(
         // (14) we apply directly on angles
         xangle[k] + theta
     }))
-}
-
-#[expect(clippy::too_many_arguments)]
-/// <https://ieeexplore.ieee.org/document/759041>
-/// TODO: not happy with this
-fn scaled_phase_locking(
-    magnitudes: &Array1<f64>,
-    analysis_angles: &Array1<f64>,
-    omega_k: &Array1<f64>,
-    previous_peaks: Option<&[usize]>,
-    previous_analysis_angles: &mut Array1<f64>,
-    previous_synthesis_angles: &mut Option<Array1<f64>>,
-    analysis_hop_size: usize,
-    synthesis_hop_size: usize,
-) -> (Array1<f64>, Vec<usize>) {
-    let bin_count = magnitudes.len();
-    let hop_ratio = synthesis_hop_size as f64 / analysis_hop_size as f64;
-    // 1) For the new STFT frame, locate prominent peaks.
-    let peaks = locate_peaks(magnitudes);
-    if peaks.is_empty() {
-        let synthesis_angles = analysis_angles.clone();
-        *previous_analysis_angles = analysis_angles.clone();
-        *previous_synthesis_angles = Some(synthesis_angles.clone());
-        return (synthesis_angles, peaks);
-    }
-    // 2) For each peak channel, locate corresponding peak in preceding frame,
-    // calculate instantaneous frequency using horizontal phase unwrapping,
-    // and calculate updated synthesis phase according to (15).
-    let mut peak_synthesis_angles = vec![0.0; bin_count];
-    for &peak in &peaks {
-        peak_synthesis_angles[peak] = match (previous_peaks, previous_synthesis_angles.as_ref()) {
-            (Some(previous_peaks), Some(previous_synthesis_angles))
-                if !previous_peaks.is_empty() =>
-            {
-                let previous_peak = nearest_peak(peak, previous_peaks);
-                let first_heterodyned_phase_increment = analysis_angles[peak]
-                    - previous_analysis_angles[previous_peak]
-                    - omega_k[peak] * analysis_hop_size as f64;
-                let principal_determination = first_heterodyned_phase_increment
-                    - (first_heterodyned_phase_increment / TAU).round() * TAU;
-                // (5) Use the previous frame's phase at the corresponding peak channel.
-                let instantaneous_frequency =
-                    omega_k[peak] + principal_determination / analysis_hop_size as f64;
-                // (15) Accumulate at the previous frame's synthesis peak channel.
-                previous_synthesis_angles[previous_peak]
-                    + instantaneous_frequency * synthesis_hop_size as f64
-            }
-            _ => analysis_angles[peak],
-        };
-    }
-
-    // 3) Unwrap analysis phase independently within each peak's region of influence.
-    let peak_regions = peaks
-        .iter()
-        .enumerate()
-        .map(|(peak_index, &peak)| {
-            let region_start = if peak_index == 0 {
-                0
-            } else {
-                (peaks[peak_index - 1] + peak) / 2 + 1
-            };
-            let region_end = peaks
-                .get(peak_index + 1)
-                .map(|&next_peak| (peak + next_peak) / 2)
-                .unwrap_or(bin_count - 1);
-            (peak, region_start, region_end)
-        })
-        .collect::<Vec<_>>();
-    let mut unwrapped_analysis_angles = vec![0.0; bin_count];
-    for &(peak, region_start, region_end) in &peak_regions {
-        unwrapped_analysis_angles[peak] = analysis_angles[peak];
-        for bin in peak + 1..=region_end {
-            unwrapped_analysis_angles[bin] = unwrapped_analysis_angles[bin - 1]
-                + wrap_phase(analysis_angles[bin] - analysis_angles[bin - 1]);
-        }
-        for bin in (region_start..peak).rev() {
-            unwrapped_analysis_angles[bin] = unwrapped_analysis_angles[bin + 1]
-                + wrap_phase(analysis_angles[bin] - analysis_angles[bin + 1]);
-        }
-    }
-
-    // 4) Apply the scaled analysis-phase difference from (16) to each channel.
-    let mut synthesis_angles = vec![0.0; bin_count];
-    for &(peak, region_start, region_end) in &peak_regions {
-        for bin in region_start..=region_end {
-            let relative_analysis_phase =
-                unwrapped_analysis_angles[bin] - unwrapped_analysis_angles[peak];
-            synthesis_angles[bin] =
-                peak_synthesis_angles[peak] + hop_ratio * relative_analysis_phase;
-        }
-    }
-
-    let synthesis_angles = Array1::from_vec(synthesis_angles);
-
-    *previous_analysis_angles = analysis_angles.clone();
-    *previous_synthesis_angles = Some(synthesis_angles.clone());
-    (synthesis_angles, peaks)
-}
-
-fn wrap_phase(phase: f64) -> f64 {
-    phase - (phase / TAU).round() * TAU
 }
 
 #[test]
@@ -474,7 +354,8 @@ fn phase_lock_modes_stretch_audio() {
         Duration::from_secs(1),
         TimeMarker::new("end", Duration::from_secs(2)),
     )];
-    for phase_locking in [PhaseLocking::Identity, PhaseLocking::Scaled] {
+    {
+        let phase_locking = PhaseLocking::Identity;
         let options = WholePhaseVocoderOptions {
             window_size: 256,
             analysis_hop_size: 64,
@@ -487,7 +368,7 @@ fn phase_lock_modes_stretch_audio() {
                 sample_rate as u32,
                 symphonia::core::audio::Channels::Discrete(1),
             ),
-            &[signal.clone()],
+            &[signal],
         );
 
         assert_eq!(output[0].len(), 4_096);
@@ -517,50 +398,6 @@ fn phase_lock_preserves_phase_offsets_around_a_peak() {
 
     for bin in 0..magnitudes.len() {
         let expected = synthesis_angles[3] + analysis_angles[bin] - analysis_angles[3];
-        assert!((locked_angles[bin] - expected).abs() < 1e-12);
-    }
-}
-
-#[test]
-fn scaled_phase_locking_unwraps_phase_offsets_around_a_peak() {
-    let magnitudes = Array1::from_vec(vec![0.0, 0.0, 3.0, 5.0, 0.0]);
-    let analysis_angles = Array1::from_vec(vec![2.8, 3.0, -3.0, -2.8, -2.5]);
-    let omega_k = Array1::from_vec(vec![0.0, 0.0, 0.0, 0.1, 0.0]);
-    let previous_peaks = vec![2];
-    let mut previous_analysis_angles = Array1::from_vec(vec![0.0, 0.2, 0.6, 1.0, 1.5]);
-    let mut previous_synthesis_angles = Some(Array1::from_vec(vec![0.1, 0.4, 1.25, 0.8, 0.3]));
-    let analysis_hop_size = 4;
-    let synthesis_hop_size = 6;
-    let previous_peak_analysis_angle = previous_analysis_angles[2];
-    let previous_peak_synthesis_angle = previous_synthesis_angles.as_ref().unwrap()[2];
-
-    let (locked_angles, _) = scaled_phase_locking(
-        &magnitudes,
-        &analysis_angles,
-        &omega_k,
-        Some(&previous_peaks),
-        &mut previous_analysis_angles,
-        &mut previous_synthesis_angles,
-        analysis_hop_size,
-        synthesis_hop_size,
-    );
-    let hop_ratio = synthesis_hop_size as f64 / analysis_hop_size as f64;
-    let phase_residual = wrap_phase(
-        analysis_angles[3] - previous_peak_analysis_angle - omega_k[3] * analysis_hop_size as f64,
-    );
-    let peak_synthesis_angle = previous_peak_synthesis_angle
-        + (omega_k[3] + phase_residual / analysis_hop_size as f64) * synthesis_hop_size as f64;
-    let wrapped_boundary_step = wrap_phase(-3.0 - 3.0);
-    let relative_phases = [
-        -(0.2 + wrapped_boundary_step + 0.2),
-        -(wrapped_boundary_step + 0.2),
-        -0.2,
-        0.0,
-        0.3,
-    ];
-
-    for bin in 0..magnitudes.len() {
-        let expected = peak_synthesis_angle + hop_ratio * relative_phases[bin];
         assert!((locked_angles[bin] - expected).abs() < 1e-12);
     }
 }
