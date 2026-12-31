@@ -33,13 +33,13 @@ struct Args {
     /// if not provided, the program may generate a default output path based on the input files
     target_audio: Option<PathBuf>,
 
-    /// Method to use for processing the audio
-    #[clap(subcommand)]
-    method: Method,
-
     /// Strategy to align the start of the audio
     #[arg(value_enum, default_value_t)]
     start_align: mapper::StartAlign,
+
+    /// Method to use for processing the audio
+    #[clap(subcommand)]
+    method: Method,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {

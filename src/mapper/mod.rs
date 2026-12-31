@@ -114,13 +114,12 @@ impl Mapper {
                 )
             })
             .collect();
-        if matches!(start_aligned, StartAligned::TimeStretch) {
-            // Insert a zero marker at the beginning for time stretch alignment
-            // this ensures that the first marker prestart stuff will also be stretched appropriately
-            matched_markers.insert(0, zero_matched_marker());
+        if !matches!(start_aligned, StartAligned::TimeStretch) {
+            let (first_source, first_target) = &matched_markers[0];
+            debug_assert_eq!(*first_source, first_target.t());
         }
-        let (first_source, first_target) = &matched_markers[0];
-        debug_assert_eq!(*first_source, first_target.t());
+        matched_markers.insert(0, zero_matched_marker());
+
         Ok(Self {
             start_aligned,
             matched_markers,
@@ -184,10 +183,13 @@ fn test_pad_panic() {
         mapper,
         Mapper {
             start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
-            matched_markers: vec![(
-                Duration::from_secs(3),
-                TimeMarker::new("b1", Duration::from_secs(3))
-            )],
+            matched_markers: vec![
+                zero_matched_marker(),
+                (
+                    Duration::from_secs(3),
+                    TimeMarker::new("b1", Duration::from_secs(3))
+                ),
+            ],
         }
     );
     assert!(
@@ -208,10 +210,13 @@ fn test_pad_offset() {
         mapper,
         Mapper {
             start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
-            matched_markers: vec![(
-                Duration::from_secs(3),
-                TimeMarker::new("b1", Duration::from_secs(3))
-            )],
+            matched_markers: vec![
+                zero_matched_marker(),
+                (
+                    Duration::from_secs(3),
+                    TimeMarker::new("b1", Duration::from_secs(3))
+                ),
+            ],
         }
     );
     let mapper =
@@ -220,10 +225,13 @@ fn test_pad_offset() {
         mapper,
         Mapper {
             start_aligned: StartAligned::Offset(Duration::from_secs(2)),
-            matched_markers: vec![(
-                Duration::from_secs(3),
-                TimeMarker::new("a1", Duration::from_secs(3))
-            )],
+            matched_markers: vec![
+                zero_matched_marker(),
+                (
+                    Duration::from_secs(3),
+                    TimeMarker::new("a1", Duration::from_secs(3))
+                ),
+            ],
         }
     );
 }
