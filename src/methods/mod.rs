@@ -9,6 +9,7 @@ mod id;
 #[cfg(feature = "rubberband")]
 mod rubberband;
 
+mod pvtsm;
 mod warpcoder;
 mod whole_phase_vocoder;
 
@@ -29,6 +30,7 @@ pub enum Method {
     Identity,
     WholePhaseVocoder(whole_phase_vocoder::WholePhaseVocoderOptions),
     WarpCoder(warpcoder::WarpCoderOptions),
+    PvTsm(pvtsm::PvTsmOptions),
     #[cfg(feature = "rubberband")]
     RubberBand(rubberband::RubberBandOptions),
 }
@@ -69,6 +71,20 @@ pub fn apply_method(
         ),
         Method::WarpCoder(options) => pack_export_buffer(
             &warpcoder::WarpCoderMethod::process(
+                options,
+                mapper.matched_markers(),
+                input_audio.spec().clone(),
+                &apply_start_start_aligned(
+                    mapper.start_aligned(),
+                    input_audio.spec(),
+                    processing_buffer(&input_audio),
+                ),
+            ),
+            input_audio.spec().clone(),
+            sample_format(&input_audio),
+        ),
+        Method::PvTsm(options) => pack_export_buffer(
+            &pvtsm::PvTsmMethod::process(
                 options,
                 mapper.matched_markers(),
                 input_audio.spec().clone(),
