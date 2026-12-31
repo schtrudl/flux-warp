@@ -11,7 +11,7 @@ use crate::methods::MethodInterface;
 #[derive(Debug, Clone, Copy, clap::Args)]
 pub struct WholePhaseVocoderOptions {
     pub window_size: usize,
-    pub analysis_hop_size: usize,
+    pub synthesis_hop_size: usize,
     #[arg(value_enum, default_value_t)]
     pub phase_locking: PhaseLocking,
 }
@@ -27,7 +27,7 @@ impl Default for WholePhaseVocoderOptions {
     fn default() -> Self {
         Self {
             window_size: 1024,
-            analysis_hop_size: 1024 / 4,
+            synthesis_hop_size: 1024 / 4,
             phase_locking: PhaseLocking::None,
         }
     }
@@ -46,6 +46,9 @@ impl MethodInterface for WholePhaseVocoderMethod {
         _audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>> {
+        assert!(options.synthesis_hop_size < options.window_size);
+        assert!(options.window_size > 0);
+        assert!(options.synthesis_hop_size > 0);
         let (source_time, target_marker) = time_markers_map.last().unwrap();
         let source_duration = source_time.as_secs_f64();
         if source_duration == 0.0 {
@@ -54,23 +57,19 @@ impl MethodInterface for WholePhaseVocoderMethod {
         let target_duration = target_marker.t().as_secs_f64();
         let stretch_ratio = target_duration / source_duration;
 
-        // keep the synthesis hop (analysis hop * stretch ratio) within a third of the window
-        let max_stretch_ratio = options.window_size as f64 / (3 * options.analysis_hop_size) as f64;
-        if stretch_ratio > max_stretch_ratio {
+        let analysis_hop_size = (options.synthesis_hop_size as f64 / stretch_ratio)
+            .round()
+            .max(1.0) as usize;
+        if analysis_hop_size > options.window_size / 2 {
             log::warn!(
-                "Stretch ratio {stretch_ratio:.3} exceeds {max_stretch_ratio:.3}, the maximum for window size {} and analysis hop size {}; expect artifacts",
+                "Analysis hop size {analysis_hop_size} for stretch ratio {stretch_ratio:.3} is more than half of the window size {}; expect artifacts",
                 options.window_size,
-                options.analysis_hop_size,
             );
         }
-
-        // Rs, a whole number of samples
-        let synthesis_hop_size =
-            (options.analysis_hop_size as f64 * stretch_ratio).round() as usize;
-        let applied_ratio = synthesis_hop_size as f64 / options.analysis_hop_size as f64;
+        let applied_ratio = options.synthesis_hop_size as f64 / analysis_hop_size as f64;
         if applied_ratio != stretch_ratio {
             log::info!(
-                "Requested stretch ratio {stretch_ratio:.6}, but applying {applied_ratio:.6} because the synthesis hop is rounded to whole samples"
+                "Requested stretch ratio {stretch_ratio:.6}, but applying {applied_ratio:.6} because the analysis hop is rounded to whole samples"
             );
         }
 
@@ -79,8 +78,8 @@ impl MethodInterface for WholePhaseVocoderMethod {
             .map(|signal| {
                 stretch_a_channel(
                     options.window_size,
-                    options.analysis_hop_size,
-                    synthesis_hop_size,
+                    analysis_hop_size,
+                    options.synthesis_hop_size,
                     options.phase_locking,
                     signal,
                 )
@@ -249,7 +248,7 @@ fn nearest_peak(bin: usize, peaks: &[usize]) -> usize {
 }
 
 /// <https://ieeexplore.ieee.org/document/759041>
-fn identity_phase_locking(
+pub(crate) fn identity_phase_locking(
     magnitudes: &Array1<f64>,
     xangle: &Array1<f64>,
     yangle: &Array1<f64>,
@@ -289,7 +288,7 @@ fn stretch_preserves_pitch_and_scales_length() {
     let output = WholePhaseVocoderMethod::process(
         &WholePhaseVocoderOptions {
             window_size: 256,
-            analysis_hop_size: 64,
+            synthesis_hop_size: 128,
             phase_locking: PhaseLocking::None,
         },
         &markers,
@@ -330,7 +329,7 @@ fn stretch_preserves_off_bin_pitch() {
     let output = WholePhaseVocoderMethod::process(
         &WholePhaseVocoderOptions {
             window_size: 256,
-            analysis_hop_size: 64,
+            synthesis_hop_size: 96,
             phase_locking: PhaseLocking::None,
         },
         &markers,
@@ -380,7 +379,7 @@ fn phase_lock_modes_stretch_audio() {
         let phase_locking = PhaseLocking::Identity;
         let options = WholePhaseVocoderOptions {
             window_size: 256,
-            analysis_hop_size: 64,
+            synthesis_hop_size: 128,
             phase_locking,
         };
         let output = WholePhaseVocoderMethod::process(
