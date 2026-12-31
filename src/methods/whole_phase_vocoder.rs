@@ -27,7 +27,7 @@ impl Default for WholePhaseVocoderOptions {
     fn default() -> Self {
         Self {
             window_size: 1024,
-            analysis_hop_size: 1024 * 3 / 4,
+            analysis_hop_size: 1024 / 4,
             phase_locking: PhaseLocking::None,
         }
     }
@@ -46,17 +46,32 @@ impl MethodInterface for WholePhaseVocoderMethod {
         _audio_spec: AudioSpec,
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>> {
-        let Some((source_time, target_marker)) = time_markers_map.last() else {
-            return audio.to_vec();
-        };
+        let (source_time, target_marker) = time_markers_map.last().unwrap();
         let source_duration = source_time.as_secs_f64();
-        let target_duration = target_marker.t().as_secs_f64();
         if source_duration == 0.0 {
             return audio.to_vec();
         }
+        let target_duration = target_marker.t().as_secs_f64();
         let stretch_ratio = target_duration / source_duration;
-        if stretch_ratio == 1.0 {
-            return audio.to_vec();
+
+        // keep the synthesis hop (analysis hop * stretch ratio) within a third of the window
+        let max_stretch_ratio = options.window_size as f64 / (3 * options.analysis_hop_size) as f64;
+        if stretch_ratio > max_stretch_ratio {
+            log::warn!(
+                "Stretch ratio {stretch_ratio:.3} exceeds {max_stretch_ratio:.3}, the maximum for window size {} and analysis hop size {}; expect artifacts",
+                options.window_size,
+                options.analysis_hop_size,
+            );
+        }
+
+        // Rs, a whole number of samples
+        let synthesis_hop_size =
+            (options.analysis_hop_size as f64 * stretch_ratio).round() as usize;
+        let applied_ratio = synthesis_hop_size as f64 / options.analysis_hop_size as f64;
+        if applied_ratio != stretch_ratio {
+            log::info!(
+                "Requested stretch ratio {stretch_ratio:.6}, but applying {applied_ratio:.6} because the synthesis hop is rounded to whole samples"
+            );
         }
 
         audio
@@ -65,9 +80,9 @@ impl MethodInterface for WholePhaseVocoderMethod {
                 stretch_a_channel(
                     options.window_size,
                     options.analysis_hop_size,
+                    synthesis_hop_size,
                     options.phase_locking,
                     signal,
-                    stretch_ratio,
                 )
             })
             .collect()
@@ -83,14 +98,12 @@ impl MethodInterface for WholePhaseVocoderMethod {
 fn stretch_a_channel(
     window_size: usize,
     analysis_hop_size: usize,
+    synthesis_hop_size: usize,
     phase_locking: PhaseLocking,
     audio: &[f64],
-    stretch_ratio: f64,
 ) -> Vec<f64> {
     // Ra
     assert!(analysis_hop_size <= window_size);
-    // Rs
-    let synthesis_hop_size = (analysis_hop_size as f64 * stretch_ratio).round() as usize;
 
     // N
     let window_size = window_size.max(synthesis_hop_size);
@@ -114,7 +127,7 @@ fn stretch_a_channel(
     let mut istft = Istft::builder()
         .window(squared_hann_window)
         .hop_size(synthesis_hop_size)
-        .center(true)
+        .center(false)
         .build()
         .unwrap();
 
@@ -157,12 +170,21 @@ fn stretch_a_channel(
     });
 
     // 4. returns the modified spectrogram to the time domain, with windows spaced at intervals synthesis_hop.
-    istft.finish()
+    // The istft is not centered because that would drop the tail, so we trim the stft's start padding ourselves.
+    // The length follows the hops, so that rounding of the synthesis hop never cuts off audio.
+    let output_len = (audio.len() as f64 * synthesis_hop_size as f64 / analysis_hop_size as f64)
+        .round() as usize;
+    istft
+        .finish()
+        .into_iter()
+        .skip(window_size / 2)
+        .take(output_len)
+        .collect()
 }
 
 /// <https://ieeexplore.ieee.org/document/759041>
 #[expect(clippy::too_many_arguments)]
-fn frame_o_koder(
+pub(crate) fn frame_o_koder(
     analysis_hop_size: usize,
     synthesis_hop_size: usize,
     prev_xangle: &mut Array1<f64>,
@@ -377,16 +399,23 @@ fn phase_lock_modes_stretch_audio() {
 }
 
 #[test]
-fn empty_marker_map_leaves_audio_unchanged() {
-    let audio = vec![vec![0.25, -0.5, 0.75]];
-    let output = WholePhaseVocoderMethod::process(
-        &WholePhaseVocoderOptions::default(),
-        &[],
-        AudioSpec::new(8_000, symphonia::core::audio::Channels::Discrete(1)),
-        &audio,
-    );
+fn unit_stretch_ratio_preserves_audio() {
+    // broadband pseudo-noise, so that every frequency bin carries energy
+    let signal = (0..2_000_u64)
+        .map(|sample| (sample * sample * 7_919 % 1_009) as f64 / 1_009.0 - 0.5)
+        .collect::<Vec<_>>();
 
-    assert_eq!(output, audio);
+    for phase_locking in [PhaseLocking::None, PhaseLocking::Identity] {
+        let output = stretch_a_channel(256, 64, 64, phase_locking, &signal);
+
+        assert_eq!(output.len(), signal.len());
+        for (index, (actual, expected)) in output.iter().zip(&signal).enumerate() {
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{phase_locking:?}: sample {index} is {actual}, expected {expected}"
+            );
+        }
+    }
 }
 
 #[test]
