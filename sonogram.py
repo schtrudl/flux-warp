@@ -4,7 +4,6 @@
 # dependencies = [
 #     "ffmpegio",
 #     "librosa>=0.11,<1.0",
-#     "matplotlib",
 #     "numpy",
 # ]
 # ///
@@ -12,32 +11,21 @@
 import argparse
 import csv
 import math
+import shlex
+import subprocess
 from pathlib import Path
 from typing import Optional
 
-import ffmpegio
-import librosa
-import librosa.display
-import matplotlib.pyplot as plt
+import ffmpegio  # type: ignore[reportMissingImports]
+import librosa  # type: ignore[reportMissingImports]
 import numpy as np
-from matplotlib.ticker import FuncFormatter
 
-MAX_FREQUENCY_HZ = 16_000
+ROOT = Path(__file__).resolve().parent
 BEAT_GAP_RESET_MULTIPLIER = 1.5
 BEAT_ONSET_TOLERANCE_SECONDS = 0.06
 BEAT_ACCENT_RESET_RATIO = 1.5
 BEAT_INTERVAL_MIN_RATIO = 0.6
 BEAT_INTERVAL_MAX_RATIO = 1.35
-
-
-def parse_window_size(value: str) -> int:
-    try:
-        window_size = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("window size must be an integer") from exc
-    if window_size < 2:
-        raise argparse.ArgumentTypeError("window size must be at least 2 samples")
-    return window_size
 
 
 def parse_nonnegative_seconds(value: str) -> float:
@@ -301,93 +289,23 @@ def save_beat_markers(
     return markers_path
 
 
-def save_sonogram(
-    samples: np.ndarray,
-    sample_rate: int,
-    window_size: int,
+def create_sonogram(
+    audio_file: Path,
     output_path: Path,
-    show: bool = False,
-    time_offset: float = 0,
-    plot_title: Optional[str] = None,
-    marker_events: Optional[list[tuple[float, str]]] = None,
-) -> Path:
-    if sample_rate <= 0:
-        raise ValueError("sample rate must be positive")
-    if window_size < 2:
-        raise ValueError("window size must be at least 2 samples")
-
-    audio = prepare_audio(samples)
-    displayed_frequency = min(MAX_FREQUENCY_HZ, sample_rate / 2)
-    hop_length = max(1, window_size // 4)
-    n_mels = min(128, window_size // 2 + 1)
-    mel_spectrogram = librosa.feature.melspectrogram(
-        y=audio,
-        sr=sample_rate,
-        n_fft=window_size,
-        hop_length=hop_length,
-        n_mels=n_mels,
-        fmax=displayed_frequency,
-    )
-    mel_db = librosa.power_to_db(mel_spectrogram, ref=np.max)
-    figure, axis = plt.subplots(figsize=(32, 10))
-    mesh = librosa.display.specshow(
-        mel_db,
-        sr=sample_rate,
-        hop_length=hop_length,
-        fmax=displayed_frequency,
-        y_axis="mel",
-        x_axis="time",
-        ax=axis,
-    )
-    axis.set(
-        title=plot_title or output_path.stem,
-        xlabel="Time (seconds)",
-        ylabel="Frequency (Hz)",
-    )
-    if marker_events:
-        # Place each beat on every visible frequency tick; B2 dots are smaller.
-        marker_times = np.array([time for time, _ in marker_events])
-        marker_labels = [label for _, label in marker_events]
-        lower_frequency, upper_frequency = axis.get_ylim()
-        y_ticks = axis.get_yticks()
-        marker_frequencies = y_ticks[
-            (y_ticks >= min(lower_frequency, upper_frequency))
-            & (y_ticks <= max(lower_frequency, upper_frequency))
-        ]
-        marker_sizes = np.repeat(
-            [3 if label == "B2" else 6 for label in marker_labels],
-            marker_frequencies.size,
-        )
-        axis.scatter(
-            np.repeat(marker_times, marker_frequencies.size),
-            np.tile(marker_frequencies, marker_times.size),
-            color="white",
-            edgecolors="black",
-            linewidths=0.25,
-            s=marker_sizes,
-            zorder=5,
-        )
-        marker_axis = axis.secondary_xaxis(
-            "bottom",
-            functions=(lambda value: value, lambda value: value),
-        )
-        marker_axis.spines["bottom"].set_position(("outward", 24))
-        marker_axis.spines["bottom"].set_visible(False)
-        marker_axis.set_xticks(marker_times)
-        marker_axis.set_xticklabels(marker_labels, rotation=90, fontsize=5)
-        marker_axis.tick_params(axis="x", length=0, pad=2)
-        axis.xaxis.labelpad = 48
-    if time_offset:
-        axis.xaxis.set_major_formatter(
-            FuncFormatter(lambda value, _: f"{value + time_offset:g}")
-        )
-        axis.set_xlabel("Time in original audio (seconds)")
-    figure.colorbar(mesh, ax=axis, label="Power (dB)")
-    figure.savefig(output_path, dpi=300, bbox_inches="tight")
-    if show:
-        plt.show()
-    plt.close(figure)
-    return output_path
+    markers_path: Optional[Path],
+) -> None:
+    analyze_args = [
+        "analyze",
+        str(audio_file.resolve()),
+        "--output",
+        str(output_path.resolve()),
+        "--markers",
+        str(markers_path.resolve()) if markers_path is not None else "",
+    ]
+    command = ["just", "run", *(shlex.quote(argument) for argument in analyze_args)]
+    result = subprocess.run(command, cwd=ROOT, check=False)
+    if result.returncode:
+        raise SystemExit(result.returncode)
 
 
 def main() -> None:
@@ -400,13 +318,6 @@ long-gap and intensity cues able to restart the sequence at B1.
         """
     )
     parser.add_argument("audio_file", type=Path, help="Audio file to analyze.")
-    parser.add_argument(
-        "--window-size",
-        type=parse_window_size,
-        default=2048,
-        metavar="SAMPLES",
-        help="FFT size in samples (default: 2048).",
-    )
     parser.add_argument(
         "--start",
         type=parse_nonnegative_seconds,
@@ -481,11 +392,6 @@ long-gap and intensity cues able to restart the sequence at B1.
         type=Path,
         help="PNG path (default: <audio name>.png).",
     )
-    parser.add_argument(
-        "--show",
-        action="store_true",
-        help="Display the sonogram after saving it.",
-    )
     args = parser.parse_args()
     if args.output is not None and args.output.suffix.lower() != ".png":
         parser.error("output path must have a .png extension")
@@ -537,20 +443,6 @@ long-gap and intensity cues able to restart the sequence at B1.
             interval_min_ratio=args.beat_interval_min_ratio,
             interval_max_ratio=args.beat_interval_max_ratio,
         )
-    else:
-        marker_events = []
-    save_sonogram(
-        selected_audio,
-        sample_rate,
-        args.window_size,
-        output,
-        show=args.show,
-        time_offset=start_sample / sample_rate,
-        plot_title=args.audio_file.name,
-        marker_events=marker_events,
-    )
-    print(f"Saved mel spectrogram to {output}")
-    if args.detect_beats:
         markers_path = save_beat_markers(
             output,
             marker_events,
@@ -563,6 +455,9 @@ long-gap and intensity cues able to restart the sequence at B1.
         if markers_path.exists():
             markers_path.unlink()
         print("Beat detection disabled; no marker file written.")
+        markers_path = None
+
+    create_sonogram(args.audio_file, output, markers_path)
 
 
 if __name__ == "__main__":

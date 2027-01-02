@@ -72,7 +72,7 @@ pub fn save(
     let height = 1280usize;
     let plot_left = 170usize;
     let plot_right = width - 210;
-    let plot_top = 82usize;
+    let plot_top = 140usize;
     let plot_bottom = height - 220;
     let plot_width = plot_right - plot_left;
     let plot_height = plot_bottom - plot_top;
@@ -112,8 +112,12 @@ pub fn save(
     let title = audio_path.file_name().unwrap_or_default().to_string_lossy();
     root.draw(&Text::new(
         title.to_string(),
-        ((width / 2) as i32, 34),
-        ("sans-serif", 30).into_font().style(FontStyle::Bold),
+        ((width / 2) as i32, 70),
+        ("sans-serif", 80)
+            .into_font()
+            .style(FontStyle::Bold)
+            .into_text_style(&root)
+            .pos(Pos::new(HPos::Center, VPos::Center)),
     ))?;
 
     let duration = sample_count as f64 / sample_rate as f64;
@@ -158,7 +162,7 @@ fn draw_axes(
         root.draw(&Text::new(
             format_frequency(frequency),
             (plot_left as i32 - 15, y),
-            ("sans-serif", 17)
+            ("sans-serif", 22)
                 .into_font()
                 .into_text_style(root)
                 .pos(Pos::new(HPos::Right, VPos::Center)),
@@ -174,7 +178,7 @@ fn draw_axes(
         root.draw(&Text::new(
             format_time(time),
             (x, plot_bottom as i32 + 28),
-            ("sans-serif", 17)
+            ("sans-serif", 22)
                 .into_font()
                 .into_text_style(root)
                 .pos(Pos::new(HPos::Center, VPos::Top)),
@@ -185,17 +189,18 @@ fn draw_axes(
         "Time (seconds)",
         (
             ((plot_left + plot_right) / 2) as i32,
-            plot_bottom as i32 + 95,
+            plot_bottom as i32 + 135,
         ),
-        ("sans-serif", 20).into_font(),
+        ("sans-serif", 52).into_font(),
     ))?;
     root.draw(&Text::new(
         "Frequency (Hz)",
         (32, ((plot_top + plot_bottom) / 2) as i32),
-        ("sans-serif", 20)
+        ("sans-serif", 52)
             .into_font()
             .into_text_style(root)
-            .transform(FontTransform::Rotate270),
+            .transform(FontTransform::Rotate270)
+            .pos(Pos::new(HPos::Center, VPos::Center)),
     ))?;
 
     let colorbar_left = plot_right as i32 + 28;
@@ -217,7 +222,7 @@ fn draw_axes(
         root.draw(&Text::new(
             db.to_string(),
             (colorbar_left + 34, y),
-            ("sans-serif", 14)
+            ("sans-serif", 18)
                 .into_font()
                 .into_text_style(root)
                 .pos(Pos::new(HPos::Left, VPos::Center)),
@@ -229,7 +234,7 @@ fn draw_axes(
             plot_right as i32 + 100,
             ((plot_top + plot_bottom) / 2) as i32,
         ),
-        ("sans-serif", 18)
+        ("sans-serif", 48)
             .into_font()
             .into_text_style(root)
             .transform(FontTransform::Rotate270),
@@ -270,7 +275,7 @@ fn draw_markers(
         root.draw(&Text::new(
             marker.name().to_owned(),
             (x, plot_bottom as i32 + 65),
-            ("sans-serif", 14)
+            ("sans-serif", 20)
                 .into_font()
                 .into_text_style(root)
                 .transform(FontTransform::Rotate270)

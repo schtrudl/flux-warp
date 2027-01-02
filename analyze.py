@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.9"
-# dependencies = [
-#     "ffmpegio",
-#     "librosa>=0.11,<1.0",
-#     "matplotlib",
-#     "numpy",
-# ]
 # ///
 
 import argparse
@@ -24,7 +18,6 @@ MUSIC_DIRECTORY = ROOT / "music"
 AUDIO_SUFFIXES = {".flac", ".m4a", ".mp3", ".ogg", ".wav"}
 MAX_WORKERS = 4
 CONFIG_OPTIONS = {
-    "window_size": "--window-size",
     "start": "--start",
     "duration": "--duration",
     "sample_range": "--sample-range",
@@ -54,9 +47,6 @@ def load_config(config_path: Path) -> dict[str, object]:
         raise SystemExit(
             f"Unknown options in {config_path}: {', '.join(sorted(unknown))}"
         )
-    for key in ("window_size",):
-        if key in config and (type(config[key]) is not int or config[key] < 2):
-            raise SystemExit(f"{config_path}: {key} must be an integer >= 2")
     if (
         "extend_fading_tail" in config
         and type(config["extend_fading_tail"]) is not bool
