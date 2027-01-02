@@ -34,7 +34,7 @@ pub enum Method {
     RubberBand(rubberband::RubberBandOptions),
 }
 
-pub fn apply_method(
+pub(crate) fn apply_method(
     method: &Method,
     mapper: Mapper,
     input_audio: GenericAudioBuffer,

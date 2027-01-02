@@ -92,7 +92,7 @@ pub fn processing_buffer<S: ConvertibleSample>(audio: &GenericAudioBuffer) -> Ve
 }
 
 #[cfg(test)]
-pub fn export_buffer(
+pub(crate) fn export_buffer(
     audio: &AudioBuffer<f64>,
     target_sample_format: SampleFormat,
 ) -> GenericAudioBuffer {
@@ -114,7 +114,7 @@ pub fn export_buffer(
     buffer
 }
 
-pub fn pack_export_buffer<S: ConvertibleSample>(
+pub(crate) fn pack_export_buffer<S: ConvertibleSample>(
     data: &[Vec<S>],
     spec: AudioSpec,
     target_sample_format: SampleFormat,
@@ -151,7 +151,7 @@ where
     audio
 }
 
-pub fn apply_start_start_aligned<S: ConvertibleSample>(
+pub(crate) fn apply_start_start_aligned<S: ConvertibleSample>(
     start_aligned: crate::mapper::StartAligned,
     spec: &AudioSpec,
     mut data: Vec<Vec<S>>,
@@ -171,7 +171,7 @@ pub fn apply_start_start_aligned<S: ConvertibleSample>(
 }
 
 #[cfg(test)]
-pub fn test_buffer_f64() -> AudioBuffer<f64> {
+pub(crate) fn test_buffer_f64() -> AudioBuffer<f64> {
     let data = [1.0, 0.5, 0.0, 0.0, -0.5, -1.0];
     let spec = AudioSpec::new(44_100, Channels::Discrete(2));
     let mut audio = AudioBuffer::<f64>::new(spec.clone(), 3);
@@ -181,7 +181,7 @@ pub fn test_buffer_f64() -> AudioBuffer<f64> {
 }
 
 #[cfg(test)]
-pub fn assert_generic_buffer(audio: &GenericAudioBuffer) {
+pub(crate) fn assert_generic_buffer(audio: &GenericAudioBuffer) {
     let data = [[1.0, 0.0, -0.5], [0.5, 0.0, -1.0]];
     let processed = processing_buffer::<f64>(audio);
     assert!((processed[0][0] - data[0][0]).abs() < 1e-2);
