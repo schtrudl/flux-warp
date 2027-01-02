@@ -50,3 +50,8 @@ rustfft = "6"
 realfft = "3"
 ruststft = { version = "0.4", features = ["rayon", "ndarray"] }
 rubberband = { version = "0.1", optional = true }
+# sonogram and stuff
+ndarray17 = { package = "ndarray", version = "0.17" }
+librosa-rs = "0.1"
+plotters = { version = "0.3", default-features = false, features = ["bitmap_backend", "bitmap_encoder", "ttf"] }
+colorous = "1"
