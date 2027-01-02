@@ -147,12 +147,13 @@ fn main_pipeline(mut cli: WarpArgs) -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| auto_marker_path(&cli.input_audio));
     let input_time_markers = read_marker_file(&input_time_markers)?;
     let target_time_markers = read_marker_file(&cli.target_time_markers)?;
-    let mapper = mapper::Mapper::from_time_markers(
+    let mut mapper = mapper::Mapper::from_time_markers(
         &input_time_markers,
         &target_time_markers,
         cli.start_align,
     )?;
     let input_audio = read_audio_file(&cli.input_audio)?;
+    mapper.maybe_insert_end_marker(&input_audio)?;
     let processed_audio = apply_method(&cli.method, mapper, input_audio);
 
     write_audio_file(cli_target_audio, &processed_audio)?;

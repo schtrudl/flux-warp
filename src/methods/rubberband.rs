@@ -287,12 +287,17 @@ impl MethodInterface for RubberBand {
         audio: &[Vec<Self::S>],
     ) -> Vec<Vec<Self::S>> {
         let num_channels = audio.len() as u32;
+        let first = time_markers_map.first().unwrap();
+        let last = time_markers_map.last().unwrap();
+        let input_duration = last.0 - first.0;
+        let output_duration = last.1.t() - first.1.t();
+
         let mut stretcher = Stretcher::new(
             audio_spec.rate(),
             num_channels,
             options.bits(),
-            // no change in time or pitch
-            1.0, // TODO: we might want this
+            // time ratio is used to determine the output size in rubber band
+            input_duration.as_secs_f64() / output_duration.as_secs_f64(),
             1.0,
         );
         let audio = audio

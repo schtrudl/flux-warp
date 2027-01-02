@@ -18,6 +18,7 @@ pub(super) trait MethodInterface {
     type Options;
     type S;
 
+    /// There are at least two time markers, the zero and the end marker.
     fn process(
         options: &Self::Options,
         time_markers_map: &[MatchedMarker],

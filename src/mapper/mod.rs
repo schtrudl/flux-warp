@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use symphonia::core::audio::GenericAudioBuffer;
+
 use crate::markers::TimeMarker;
 
 pub type MatchedMarker = (Duration, TimeMarker);
@@ -125,113 +127,221 @@ impl Mapper {
             matched_markers,
         })
     }
+
+    pub fn maybe_insert_end_marker(
+        &mut self,
+        audio: &GenericAudioBuffer,
+    ) -> Result<(), &'static str> {
+        let last = self
+            .matched_markers
+            .last()
+            .ok_or("No matched markers found")?;
+        let duration = Duration::from_secs_f64(audio.frames() as f64 / audio.spec().rate() as f64);
+        if last.0 < duration
+            && let Some(end) = end_marker(duration, last)
+        {
+            self.matched_markers.push(end);
+        }
+        Ok(())
+    }
 }
 
+/// Compute implicit end marker
+fn end_marker(audio_duration: Duration, last: &MatchedMarker) -> Option<MatchedMarker> {
+    let (last_source, last_target) = last;
+    assert!(*last_source <= audio_duration);
+    if *last_source == audio_duration {
+        return None;
+    }
+    let unmarked_ending_duration = audio_duration - *last_source;
+    Some((
+        audio_duration,
+        TimeMarker::new("__END__", last_target.t() + unmarked_ending_duration),
+    ))
+}
+
+/// Implicit zero marker
 fn zero_matched_marker() -> MatchedMarker {
     (Duration::ZERO, TimeMarker::new("__ZERO__", Duration::ZERO))
 }
 
-#[test]
-fn test_no_start_alignment() {
-    let a_time_markers = vec![
-        TimeMarker::new("a1", Duration::from_secs(1)),
-        TimeMarker::new("a2", Duration::from_secs(2)),
-    ];
-    let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
-    let mapper =
-        Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::None).unwrap();
-    assert_eq!(
-        mapper,
-        Mapper {
-            start_aligned: StartAligned::TimeStretch,
-            matched_markers: vec![
-                zero_matched_marker(),
-                (
-                    Duration::from_secs(1),
-                    TimeMarker::new("b1", Duration::from_secs(3))
-                )
-            ],
-        }
-    );
-    let mapper =
-        Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::None).unwrap();
-    assert_eq!(
-        mapper,
-        Mapper {
-            start_aligned: StartAligned::TimeStretch,
-            matched_markers: vec![
-                zero_matched_marker(),
-                (
-                    Duration::from_secs(3),
-                    TimeMarker::new("a1", Duration::from_secs(1))
-                )
-            ],
-        }
-    );
-}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_no_start_alignment() {
+        let a_time_markers = vec![
+            TimeMarker::new("a1", Duration::from_secs(1)),
+            TimeMarker::new("a2", Duration::from_secs(2)),
+        ];
+        let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
+        let mapper =
+            Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::None).unwrap();
+        assert_eq!(
+            mapper,
+            Mapper {
+                start_aligned: StartAligned::TimeStretch,
+                matched_markers: vec![
+                    zero_matched_marker(),
+                    (
+                        Duration::from_secs(1),
+                        TimeMarker::new("b1", Duration::from_secs(3))
+                    )
+                ],
+            }
+        );
+        let mapper =
+            Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::None).unwrap();
+        assert_eq!(
+            mapper,
+            Mapper {
+                start_aligned: StartAligned::TimeStretch,
+                matched_markers: vec![
+                    zero_matched_marker(),
+                    (
+                        Duration::from_secs(3),
+                        TimeMarker::new("a1", Duration::from_secs(1))
+                    )
+                ],
+            }
+        );
+    }
 
-#[test]
-fn test_pad_panic() {
-    let a_time_markers = vec![
-        TimeMarker::new("a1", Duration::from_secs(1)),
-        TimeMarker::new("a2", Duration::from_secs(2)),
-    ];
-    let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
-    let mapper =
-        Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::PadPanic).unwrap();
-    assert_eq!(
-        mapper,
-        Mapper {
-            start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
-            matched_markers: vec![
-                zero_matched_marker(),
-                (
-                    Duration::from_secs(3),
-                    TimeMarker::new("b1", Duration::from_secs(3))
-                ),
-            ],
-        }
-    );
-    assert!(
-        Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::PadPanic).is_err()
-    );
-}
+    #[test]
+    fn test_pad_panic() {
+        let a_time_markers = vec![
+            TimeMarker::new("a1", Duration::from_secs(1)),
+            TimeMarker::new("a2", Duration::from_secs(2)),
+        ];
+        let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
+        let mapper =
+            Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::PadPanic)
+                .unwrap();
+        assert_eq!(
+            mapper,
+            Mapper {
+                start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
+                matched_markers: vec![
+                    zero_matched_marker(),
+                    (
+                        Duration::from_secs(3),
+                        TimeMarker::new("b1", Duration::from_secs(3))
+                    ),
+                ],
+            }
+        );
+        assert!(
+            Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::PadPanic)
+                .is_err()
+        );
+    }
 
-#[test]
-fn test_pad_offset() {
-    let a_time_markers = vec![
-        TimeMarker::new("a1", Duration::from_secs(1)),
-        TimeMarker::new("a2", Duration::from_secs(2)),
-    ];
-    let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
-    let mapper =
-        Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::PadOffset).unwrap();
-    assert_eq!(
-        mapper,
+    #[test]
+    fn test_pad_offset() {
+        let a_time_markers = vec![
+            TimeMarker::new("a1", Duration::from_secs(1)),
+            TimeMarker::new("a2", Duration::from_secs(2)),
+        ];
+        let b_time_markers = vec![TimeMarker::new("b1", Duration::from_secs(3))];
+        let mapper =
+            Mapper::from_time_markers(&a_time_markers, &b_time_markers, StartAlign::PadOffset)
+                .unwrap();
+        assert_eq!(
+            mapper,
+            Mapper {
+                start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
+                matched_markers: vec![
+                    zero_matched_marker(),
+                    (
+                        Duration::from_secs(3),
+                        TimeMarker::new("b1", Duration::from_secs(3))
+                    ),
+                ],
+            }
+        );
+        let mapper =
+            Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::PadOffset)
+                .unwrap();
+        assert_eq!(
+            mapper,
+            Mapper {
+                start_aligned: StartAligned::Offset(Duration::from_secs(2)),
+                matched_markers: vec![
+                    zero_matched_marker(),
+                    (
+                        Duration::from_secs(3),
+                        TimeMarker::new("a1", Duration::from_secs(3))
+                    ),
+                ],
+            }
+        );
+    }
+
+    use super::*;
+    use symphonia::core::audio::{AudioBuffer, AudioMut, AudioSpec, Channels};
+
+    fn audio_with_duration(seconds: usize) -> GenericAudioBuffer {
+        let sample_rate = 10;
+        let frames = seconds * sample_rate as usize;
+        let spec = AudioSpec::new(sample_rate, Channels::Discrete(1));
+        let mut buffer = AudioBuffer::<f32>::new(spec, frames);
+        buffer.resize_uninit(frames);
+        buffer.copy_from_slice_interleaved(&vec![0.0; frames]);
+        GenericAudioBuffer::F32(buffer)
+    }
+
+    fn mapper_with_last_marker(source_seconds: u64, target_seconds: u64) -> Mapper {
         Mapper {
-            start_aligned: StartAligned::InsertSilence(Duration::from_secs(2)),
+            start_aligned: StartAligned::Aligned,
             matched_markers: vec![
                 zero_matched_marker(),
                 (
-                    Duration::from_secs(3),
-                    TimeMarker::new("b1", Duration::from_secs(3))
+                    Duration::from_secs(source_seconds),
+                    TimeMarker::new("last", Duration::from_secs(target_seconds)),
                 ),
             ],
         }
-    );
-    let mapper =
-        Mapper::from_time_markers(&b_time_markers, &a_time_markers, StartAlign::PadOffset).unwrap();
-    assert_eq!(
-        mapper,
-        Mapper {
-            start_aligned: StartAligned::Offset(Duration::from_secs(2)),
-            matched_markers: vec![
-                zero_matched_marker(),
-                (
-                    Duration::from_secs(3),
-                    TimeMarker::new("a1", Duration::from_secs(3))
-                ),
-            ],
+    }
+
+    #[test]
+    fn inserts_end_marker_for_unmarked_audio_tail() {
+        let mut mapper = mapper_with_last_marker(2, 3);
+
+        mapper
+            .maybe_insert_end_marker(&audio_with_duration(5))
+            .unwrap();
+
+        assert_eq!(
+            mapper.matched_markers.last(),
+            Some(&(
+                Duration::from_secs(5),
+                TimeMarker::new("__END__", Duration::from_secs(6))
+            ))
+        );
+    }
+
+    #[test]
+    fn does_not_insert_end_marker_when_last_marker_is_at_or_after_audio_end() {
+        let audio = audio_with_duration(5);
+
+        for source_seconds in [5, 6] {
+            let mut mapper = mapper_with_last_marker(source_seconds, source_seconds);
+
+            mapper.maybe_insert_end_marker(&audio).unwrap();
+
+            assert_eq!(mapper.matched_markers.len(), 2);
         }
-    );
+    }
+
+    #[test]
+    fn errors_when_there_are_no_matched_markers() {
+        let mut mapper = Mapper {
+            start_aligned: StartAligned::Aligned,
+            matched_markers: Vec::new(),
+        };
+
+        assert_eq!(
+            mapper.maybe_insert_end_marker(&audio_with_duration(5)),
+            Err("No matched markers found")
+        );
+    }
 }
