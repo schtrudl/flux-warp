@@ -71,26 +71,12 @@ impl<'de> Deserialize<'de> for Seconds {
 }
 
 fn parse_seconds(value: &str) -> Result<Duration, &'static str> {
-    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-    if whole.is_empty()
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.len() > 9
-    {
+    let seconds = value.parse::<f64>().map_err(|_| "invalid time value")?;
+    if !seconds.is_finite() || seconds < 0.0 {
         return Err("invalid time value");
     }
 
-    let seconds = whole.parse().map_err(|_| "time value is too large")?;
-    let nanos = if fraction.is_empty() {
-        0
-    } else {
-        let padded = format!("{fraction:0<9}");
-        padded
-            .parse()
-            .map_err(|_| "invalid fractional time value")?
-    };
-
-    Ok(Duration::new(seconds, nanos))
+    Duration::try_from_secs_f64(seconds).map_err(|_| "time value is too large")
 }
 
 pub(super) fn read<R: Read>(reader: R) -> Result<Vec<Label>, Box<dyn Error>> {
@@ -102,6 +88,7 @@ pub(super) fn read<R: Read>(reader: R) -> Result<Vec<Label>, Box<dyn Error>> {
 
     for record in csv.records() {
         let record = record?;
+        // ignore extended format with frequency ranges
         if record.get(0) == Some("\\") {
             continue;
         }
@@ -141,21 +128,89 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skips_extended_frequency_records() {
-        let labels = read("1\t1\tpoint\n\\\t100\t200\n".as_bytes()).unwrap();
+    fn reads_standard_format_example() {
+        let labels = read(
+            "2.150000\t2.150000\tpoint label at 2.15 seconds\n\
+             3.400000\t6.100000\tregion label from 3.4 to 6.1 seconds\n"
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(
+            labels,
+            vec![
+                Label::new(
+                    "point label at 2.15 seconds".to_string(),
+                    Duration::new(2, 150_000_000),
+                    Duration::new(2, 150_000_000)
+                ),
+                Label::new(
+                    "region label from 3.4 to 6.1 seconds".to_string(),
+                    Duration::new(3, 400_000_000),
+                    Duration::new(6, 100_000_000)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn skips_frequency_ranges_in_extended_format_example() {
+        let labels = read(
+            "1.000000\t1.000000\tThis point was clicked at 6928.456055 Hz\n\
+             \\\t6928.456055\t6928.456055\n\
+             2.000000\t2.500000\tLow frequency undefined, High frequency 6334.588867 Hz\n\
+             \\\t-1.000000\t6334.588867\n\
+             3.000000\t3.500000\tLow frequency 8908.015625, High frequency undefined\n\
+             \\\t8908.015625\t-1.000000\n\
+             4.000000\t4.500000\tLow frequency 1484.669312 Hz, High frequency 2969.338523 Hz\n\
+             \\\t1484.669312\t2969.338523\n"
+                .as_bytes(),
+        )
+        .unwrap();
 
         assert_eq!(
             labels,
-            vec![Label::new(
-                "point".to_string(),
-                Duration::from_secs(1),
-                Duration::from_secs(1)
-            )]
+            vec![
+                Label::new(
+                    "This point was clicked at 6928.456055 Hz".to_string(),
+                    Duration::from_secs(1),
+                    Duration::from_secs(1)
+                ),
+                Label::new(
+                    "Low frequency undefined, High frequency 6334.588867 Hz".to_string(),
+                    Duration::from_secs(2),
+                    Duration::new(2, 500_000_000)
+                ),
+                Label::new(
+                    "Low frequency 8908.015625, High frequency undefined".to_string(),
+                    Duration::from_secs(3),
+                    Duration::new(3, 500_000_000)
+                ),
+                Label::new(
+                    "Low frequency 1484.669312 Hz, High frequency 2969.338523 Hz".to_string(),
+                    Duration::from_secs(4),
+                    Duration::new(4, 500_000_000)
+                ),
+            ]
         );
     }
 
     #[test]
     fn rejects_invalid_times() {
         assert!(read("not-a-time\t1\tlabel\n".as_bytes()).is_err());
+    }
+
+    #[test]
+    fn parses_floating_point_times() {
+        let labels = read("0.1234567899\t1e1\tlabel\n".as_bytes()).unwrap();
+
+        assert_eq!(labels[0].start, Seconds(Duration::new(0, 123_456_790)));
+        assert_eq!(labels[0].end, Seconds(Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn rejects_negative_and_non_finite_times() {
+        for value in ["-1", "NaN", "inf"] {
+            assert!(read(format!("{value}\t1\tlabel\n").as_bytes()).is_err());
+        }
     }
 }
