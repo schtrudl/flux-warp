@@ -1,3 +1,4 @@
+__pycache__
 /target
 # OS specific env vars for FFMPEG
 .cargo/config.toml
