@@ -12,6 +12,7 @@ mod audio;
 mod mapper;
 mod markers;
 mod methods;
+mod misc;
 mod sonogram;
 
 /// Time warping/stretching of audio based on (possibly fluctuating) time markers

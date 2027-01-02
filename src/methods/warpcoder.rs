@@ -7,8 +7,8 @@ use symphonia::core::audio::AudioSpec;
 
 use crate::mapper::MatchedMarker;
 use crate::methods::MethodInterface;
-use crate::methods::dynamic_stft::DynamicStft;
 use crate::methods::whole_phase_vocoder::{PhaseLocking, frame_o_koder, identity_phase_locking};
+use crate::misc::dynamic_stft::DynamicStft;
 
 /// The time-stretch function τ, which maps input sample positions to output sample positions
 /// using linear interpolation between the matched markers.

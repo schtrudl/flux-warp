@@ -5,8 +5,6 @@ use crate::audio::{
 };
 use crate::mapper::{Mapper, MatchedMarker};
 
-mod dynamic_stft;
-
 mod id;
 #[cfg(feature = "rubberband")]
 mod rubberband;
