@@ -118,7 +118,7 @@ impl Mapper {
             .collect();
         if !matches!(start_aligned, StartAligned::TimeStretch) {
             let (first_source, first_target) = &matched_markers[0];
-            debug_assert_eq!(*first_source, first_target.t());
+            assert_eq!(*first_source, first_target.t());
         }
         matched_markers.insert(0, zero_matched_marker());
 
