@@ -291,7 +291,7 @@ def save_beat_markers(
     start_sample: int,
 ) -> Path:
     """Write beat events as Audacity-style tab-separated marker rows."""
-    markers_path = output_path.with_name(f"{output_path.stem}_beats.txt")
+    markers_path = output_path.with_suffix(".txt")
     with markers_path.open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file, delimiter="\t", lineterminator="\n")
         for marker_time, label in marker_events:
@@ -479,7 +479,7 @@ long-gap and intensity cues able to restart the sequence at B1.
         "-o",
         "--output",
         type=Path,
-        help="PNG path (default: <audio name>_sonogram.png).",
+        help="PNG path (default: <audio name>.png).",
     )
     parser.add_argument(
         "--show",
@@ -520,9 +520,7 @@ long-gap and intensity cues able to restart the sequence at B1.
     except ValueError as exc:
         parser.error(str(exc))
 
-    output = args.output or args.audio_file.with_name(
-        f"{args.audio_file.stem}_sonogram.png"
-    )
+    output = args.output or args.audio_file.with_name(f"{args.audio_file.name}.png")
     selected_audio = samples[start_sample:end_sample]
     if args.detect_beats:
         beat_times, beat_intensities = detect_beats_with_intensity(
@@ -561,7 +559,7 @@ long-gap and intensity cues able to restart the sequence at B1.
         )
         print(f"Saved {len(marker_events)} beat markers to {markers_path}")
     else:
-        markers_path = output.with_name(f"{output.stem}_beats.txt")
+        markers_path = output.with_suffix(".txt")
         if markers_path.exists():
             markers_path.unlink()
         print("Beat detection disabled; no marker file written.")

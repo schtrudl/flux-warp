@@ -21,11 +21,11 @@ const MAX_FREQUENCY_HZ: f64 = 16_000.0;
 const FREQUENCY_TICKS_HZ: [u32; 7] = [0, 512, 1_024, 2_048, 4_096, 8_192, 16_384];
 
 pub fn output_path(target_audio: &Path) -> PathBuf {
-    let stem = target_audio
-        .file_stem()
+    let filename = target_audio
+        .file_name()
         .unwrap_or_default()
         .to_string_lossy();
-    target_audio.with_file_name(format!("{stem}_sonogram.png"))
+    target_audio.with_file_name(format!("{filename}.png"))
 }
 
 pub fn save(
@@ -320,4 +320,17 @@ fn format_time(time: f64) -> String {
 
 fn magma_color(db: f64) -> colorous::Color {
     MAGMA.eval_continuous(((db + 80.0) / 80.0).clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_path_appends_png_to_the_full_audio_filename() {
+        assert_eq!(
+            output_path(Path::new("music/a.flac")),
+            PathBuf::from("music/a.flac.png")
+        );
+    }
 }
